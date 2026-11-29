@@ -163,13 +163,14 @@ def fetch_vietnam_stock(ticker: str) -> dict:
             cap_i = round(revenue[i] * 0.04, 1) if revenue[i] > 0 else 0
         capex.append(cap_i)
 
-    # 5. Financial Indicators
+    # 5. Financial Indicators & Lịch sử P/E nhiều năm
     pe = 0
     pb = 0
     roe_ind = 0
     roa_ind = 0
+    pe_history = []
     try:
-        r_ind = client.get(f"https://apiweb.cafef.vn/api/v2/BCTC/FinancialIndicators?symbol={ticker}&pageIndex=1&pageSize=1")
+        r_ind = client.get(f"https://apiweb.cafef.vn/api/v2/BCTC/FinancialIndicators?symbol={ticker}&pageIndex=1&pageSize=12")
         if r_ind.status_code == 200:
             ival = r_ind.json().get("value", {})
             idata = ival.get("data", [])
@@ -179,6 +180,18 @@ def fetch_vietnam_stock(ticker: str) -> dict:
                 pb = ind_map.get("PB") or 0
                 roe_ind = ind_map.get("ROE") or 0
                 roa_ind = ind_map.get("ROA") or 0
+
+                # Lấy lịch sử P/E theo từng năm (lọc các năm có P/E dương hợp lệ)
+                pe_list = []
+                for row in idata:
+                    yr = row.get("year")
+                    if not yr:
+                        continue
+                    rmap = {item.get("code"): item.get("value") for item in row.get("data", [])}
+                    pe_val = rmap.get("PE")
+                    if pe_val is not None and pe_val > 0:
+                        pe_list.append({"year": int(yr), "pe": round(float(pe_val), 2)})
+                pe_history = sorted(pe_list, key=lambda x: x["year"])
     except Exception as e:
         print(f"Error fetching indicators: {e}")
 
@@ -225,6 +238,7 @@ def fetch_vietnam_stock(ticker: str) -> dict:
         "_pbRatio": pb if pb > 0 else None,
         "_roe": roe_ind if roe_ind > 0 else None,
         "_roa": roa_ind if roa_ind > 0 else None,
+        "peHistory": pe_history,
         "defaultSliders": {
             "growth": growth_5y,
             "terminal": 3.0,

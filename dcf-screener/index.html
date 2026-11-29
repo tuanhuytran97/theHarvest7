@@ -380,6 +380,20 @@
     </div>
   </div>
 
+  <!-- P/E History Chart -->
+  <div class="card" style="margin-bottom:20px;" id="pe-history-card">
+    <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+      <div class="card-title" style="margin-bottom:0;" data-metric="peHistory">
+        <i class="fa-solid fa-clock-rotate-left"></i> Lịch sử P/E nhiều năm &amp; Trung bình lịch sử <i class="fa-solid fa-circle-question tip-icon"></i>
+      </div>
+      <div id="pe-history-summary" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:0.74rem;font-weight:700;"></div>
+    </div>
+    <div class="chart-wrap" style="height:220px;" id="pe-chart-wrap"><canvas id="chart-pe"></canvas></div>
+    <div id="pe-empty-note" style="display:none;text-align:center;padding:30px 10px;color:var(--text-light);font-size:0.82rem;">
+      <i class="fa-solid fa-circle-info" style="margin-right:6px;color:var(--primary);"></i>Chưa có dữ liệu lịch sử P/E nhiều năm cho mã cổ phiếu này.
+    </div>
+  </div>
+
   <!-- Health + Valuation + DCF -->
   <div class="grid-3">
 
@@ -525,6 +539,7 @@ const DEMO_DB = {
     cfo:       [11800, 9500, 8900, 9600,10900],
     capex:     [ 2100, 2000, 1700, 1600, 1800],
     eps:       [ 5042, 4310, 3734, 3924, 4689],
+    peHistory: [{year:2018,pe:22.64},{year:2019,pe:21.26},{year:2020,pe:22.81},{year:2021,pe:19.12},{year:2023,pe:17.89},{year:2024,pe:15.67},{year:2025,pe:15.14}],
     unit:'tỷ đồng',
     defaultSliders:{growth:8,terminal:3,wacc:11,mos:25,margin:15}
   },
@@ -543,6 +558,7 @@ const DEMO_DB = {
     cfo:       [ 20000, 15000,  8000, 15000, 18000],
     capex:     [ 18000, 22000, 25000, 20000, 16000],
     eps:       [ 5962,  1465,  1176,  2076,  2669],
+    peHistory: [{year:2018,pe:7.66},{year:2019,pe:8.61},{year:2020,pe:10.77},{year:2021,pe:6.47},{year:2023,pe:25.0},{year:2024,pe:15.43},{year:2025,pe:13.2}],
     unit:'tỷ đồng',
     defaultSliders:{growth:10,terminal:3,wacc:12,mos:25,margin:10}
   },
@@ -561,13 +577,14 @@ const DEMO_DB = {
     cfo:       [ 5600, 7800, 9900,12000,14500],
     capex:     [  950, 1200, 1500, 1800, 2200],
     eps:       [ 3854, 4718, 5745, 6982, 8332],
+    peHistory: [{year:2018,pe:10.82},{year:2019,pe:13.82},{year:2020,pe:14.34},{year:2021,pe:21.38},{year:2023,pe:20.6},{year:2024,pe:30.97},{year:2025,pe:18.39}],
     unit:'tỷ đồng',
     defaultSliders:{growth:18,terminal:4,wacc:11,mos:20,margin:13}
   }
 };
 
 let currentData = null;
-let chartRevenue = null, chartRatios = null;
+let chartRevenue = null, chartRatios = null, chartPE = null;
 let isBackendOnline = false;
 
 // ═══════════════════════════════════════════════════
@@ -791,6 +808,9 @@ function renderFinTable(d) {
     return `<tr class="${row.bold?'row-hl':''}"><td data-metric="${row.metric}">${row.label} <i class="fa-solid fa-circle-question tip-icon"></i></td>${cells}</tr>`;
   }).join('');
 
+  const peMap = {};
+  (d.peHistory || []).forEach(p => { if (p && p.year && p.pe > 0) peMap[p.year] = p.pe; });
+
   const computed = [
     {label:'📈 ROE (%)', metric:'roe', values: d.years.map((_,i) => d.equity[i] ? (d.netProfit[i]/d.equity[i]*100).toFixed(1)+'%':'--')},
     {label:'🏗️ ROA (%)', metric:'roa', values: d.years.map((_,i) => d.totalAssets[i] ? (d.netProfit[i]/d.totalAssets[i]*100).toFixed(1)+'%':'--')},
@@ -798,6 +818,7 @@ function renderFinTable(d) {
     {label:'⚙️ Hệ số D/E', metric:'de', values: d.years.map((_,i) => d.equity[i] ? (d.totalDebt[i]/d.equity[i]).toFixed(2):'--')},
     {label:'📌 EPS', metric:'eps', values: d.years.map((_,i) => fmtNum(d.eps[i]))},
     {label:'💸 FCF (CFO - CAPEX)', metric:'fcf', values: d.years.map((_,i) => fmtNum(d.cfo[i]-d.capex[i]))},
+    {label:'🏷️ P/E lịch sử', metric:'peHistory', values: d.years.map(y => peMap[y] ? peMap[y].toFixed(1)+'x' : '--')},
   ];
   body.innerHTML += computed.map(row =>
     `<tr class="row-computed"><td data-metric="${row.metric}">${row.label} <i class="fa-solid fa-circle-question tip-icon"></i></td>${row.values.map(v=>`<td>${v}</td>`).join('')}</tr>`
@@ -816,6 +837,7 @@ function renderFinTable(d) {
 function renderCharts(d) {
   if (chartRevenue) chartRevenue.destroy();
   if (chartRatios)  chartRatios.destroy();
+  if (chartPE)      chartPE.destroy();
 
   chartRevenue = new Chart(document.getElementById('chart-revenue'), {
     type: 'bar',
@@ -856,6 +878,108 @@ function renderCharts(d) {
       scales:{
         y:{grid:{color:'rgba(0,0,0,0.04)'},ticks:{callback:v=>v.toFixed(1)+'%',font:{size:10}}},
         x:{grid:{display:false},ticks:{font:{size:11,weight:'700'}}}
+      }
+    }
+  });
+
+  renderPEChart(d);
+}
+
+function renderPEChart(d) {
+  const wrap = document.getElementById('pe-chart-wrap');
+  const emptyEl = document.getElementById('pe-empty-note');
+  const summaryEl = document.getElementById('pe-history-summary');
+  const hist = (d.peHistory || []).filter(x => x && x.pe > 0);
+
+  const last = d.years.length - 1;
+  const epsLast = d.eps ? d.eps[last] : 0;
+  const currentPE = (d._peRatio != null && d._peRatio > 0)
+    ? +d._peRatio.toFixed(2)
+    : (epsLast > 0 && d.price > 0 ? +(d.price / epsLast).toFixed(2) : null);
+
+  if (hist.length === 0) {
+    if (wrap) wrap.style.display = 'none';
+    if (emptyEl) emptyEl.style.display = 'block';
+    if (summaryEl) summaryEl.innerHTML = currentPE ? `<span style="background:rgba(99,102,241,0.1);color:var(--primary);padding:3px 8px;border-radius:6px;">Hiện tại: ${currentPE}x</span>` : '';
+    return;
+  }
+
+  if (wrap) wrap.style.display = 'block';
+  if (emptyEl) emptyEl.style.display = 'none';
+
+  const avgPE = +(hist.reduce((s, x) => s + x.pe, 0) / hist.length).toFixed(2);
+  const labels = hist.map(x => String(x.year));
+  const peValues = hist.map(x => x.pe);
+
+  if (currentPE !== null) {
+    labels.push('Hiện tại');
+    peValues.push(currentPE);
+  }
+
+  const avgLine = labels.map(() => avgPE);
+  const pointRadii = labels.map((l, i) => i === labels.length - 1 && currentPE !== null ? 7 : 4.5);
+  const pointColors = labels.map((l, i) => i === labels.length - 1 && currentPE !== null ? '#10b981' : '#6366f1');
+
+  if (summaryEl) {
+    let badgeHtml = `<span style="background:rgba(245,158,11,0.12);color:#b45309;padding:3px 8px;border-radius:6px;">TB lịch sử: ${avgPE}x</span>`;
+    if (currentPE !== null) {
+      badgeHtml += `<span style="background:rgba(99,102,241,0.12);color:var(--primary);padding:3px 8px;border-radius:6px;">Hiện tại: ${currentPE}x</span>`;
+      const diffPct = ((currentPE / avgPE - 1) * 100).toFixed(0);
+      if (currentPE <= avgPE * 0.9) {
+        badgeHtml += `<span style="background:rgba(16,185,129,0.15);color:#047857;padding:3px 8px;border-radius:6px;">🟢 Rẻ hơn TB (${diffPct}%)</span>`;
+      } else if (currentPE >= avgPE * 1.15) {
+        badgeHtml += `<span style="background:rgba(239,68,68,0.15);color:#dc2626;padding:3px 8px;border-radius:6px;">🔴 Cao hơn TB (+${diffPct}%)</span>`;
+      } else {
+        badgeHtml += `<span style="background:rgba(245,158,11,0.15);color:#b45309;padding:3px 8px;border-radius:6px;">🟡 Quanh TB (${diffPct > 0 ? '+' : ''}${diffPct}%)</span>`;
+      }
+    }
+    summaryEl.innerHTML = badgeHtml;
+  }
+
+  chartPE = new Chart(document.getElementById('chart-pe'), {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        {
+          label: 'P/E lịch sử (lần)',
+          data: peValues,
+          borderColor: '#6366f1',
+          backgroundColor: 'rgba(99,102,241,0.12)',
+          borderWidth: 2.5,
+          pointRadius: pointRadii,
+          pointBackgroundColor: pointColors,
+          pointBorderColor: '#fff',
+          pointBorderWidth: 1.5,
+          tension: 0.25,
+          fill: true
+        },
+        {
+          label: `P/E Trung bình (${avgPE}x)`,
+          data: avgLine,
+          borderColor: '#f59e0b',
+          borderWidth: 2,
+          borderDash: [6, 5],
+          pointRadius: 0,
+          fill: false
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { labels: { font: { size: 11, weight: '700' }, boxWidth: 14 } },
+        tooltip: {
+          callbacks: {
+            label: ctx => `${ctx.dataset.label}: ${ctx.parsed.y}x`
+          }
+        }
+      },
+      scales: {
+        y: { grid: { color: 'rgba(0,0,0,0.04)' }, ticks: { callback: v => v + 'x', font: { size: 10 } } },
+        x: { grid: { display: false }, ticks: { font: { size: 11, weight: '700' } } }
       }
     }
   });
@@ -1130,6 +1254,13 @@ const METRIC_TIPS = {
     formula: 'Thị giá cổ phiếu ÷ EPS (Thu nhập mỗi CP)',
     desc: 'Cho biết bạn đang trả bao nhiêu đồng cho 1 đồng lợi nhuận của doanh nghiệp, hoặc mất bao nhiêu năm hòa vốn từ tiền lãi nếu lợi nhuận giữ nguyên.',
     bench: '💡 VN-Index trung bình: 12 – 16 · P/E < 12 thường hấp dẫn · P/E > 25 đòi hỏi tăng trưởng lợi nhuận rất cao.'
+  },
+  'peHistory': {
+    title: 'Lịch sử P/E nhiều năm (P/E Band)',
+    tag: 'Định giá theo chu kỳ',
+    formula: 'So sánh P/E hiện tại với P/E trung bình 5–12 năm qua',
+    desc: 'Giúp nhìn rõ cổ phiếu đang được thị trường định giá RẺ hay ĐẮT so với chính lịch sử của nó. Khi P/E thấp hơn trung bình lịch sử trong khi doanh nghiệp vẫn tăng trưởng tốt thường là cơ hội tích lũy.',
+    bench: '💡 P/E hiện tại thấp hơn đường nét đứt (TB lịch sử) → Vùng định giá hấp dẫn hơn quá khứ.'
   },
   'pb': {
     title: 'P/B — Hệ số Giá trên Sổ sách (Price/Book)',
