@@ -470,6 +470,40 @@
     //  VỰA CONTROLLER
     // ═══════════════════════════════════════════
     let isDesktopVuaVattuUnlocked = false;
+    let vuaCalcMode = 'collect'; // 'collect' (mặc định: nhập Tiền Phải Thu -> suy ra Lợi nhuận) | 'profit'
+
+    function setVuaCalcMode(mode) {
+        vuaCalcMode = (mode === 'profit') ? 'profit' : 'collect';
+        const btnCollect = document.getElementById('vua-mode-collect');
+        const btnProfit = document.getElementById('vua-mode-profit');
+        const wrapCollect = document.getElementById('vua-collect-wrap');
+        const wrapProfit = document.getElementById('vua-profit-wrap');
+
+        if (btnCollect && btnProfit) {
+            if (vuaCalcMode === 'collect') {
+                btnCollect.style.background = '#2563eb';
+                btnCollect.style.color = '#fff';
+                btnCollect.style.fontWeight = '800';
+                btnCollect.style.boxShadow = '0 2px 6px rgba(37,99,235,0.25)';
+                btnProfit.style.background = 'transparent';
+                btnProfit.style.color = '#64748b';
+                btnProfit.style.fontWeight = '700';
+                btnProfit.style.boxShadow = 'none';
+            } else {
+                btnProfit.style.background = '#2563eb';
+                btnProfit.style.color = '#fff';
+                btnProfit.style.fontWeight = '800';
+                btnProfit.style.boxShadow = '0 2px 6px rgba(37,99,235,0.25)';
+                btnCollect.style.background = 'transparent';
+                btnCollect.style.color = '#64748b';
+                btnCollect.style.fontWeight = '700';
+                btnCollect.style.boxShadow = 'none';
+            }
+        }
+        if (wrapCollect) wrapCollect.style.display = vuaCalcMode === 'collect' ? 'block' : 'none';
+        if (wrapProfit) wrapProfit.style.display = vuaCalcMode === 'profit' ? 'block' : 'none';
+        recalcVua();
+    }
 
     function toggleDesktopVuaVattuLock() {
         const input = document.getElementById('vua-vattu');
@@ -694,8 +728,20 @@
         const shipping = parseMoneyVal(document.getElementById('vua-shipping')?.value);
         const vattuStr = document.getElementById('vua-vattu')?.value?.trim();
         const vattu = (vattuStr !== '' && vattuStr !== undefined) ? parseMoneyVal(vattuStr) : 150000;
-        const profit = parseMoneyVal(document.getElementById('vua-profit')?.value);
-        const totalCollect = totalCost + shipping + vattu + profit;
+        const profitEl = document.getElementById('vua-profit');
+        const collectEl = document.getElementById('vua-collect');
+
+        let profit = 0;
+        let totalCollect = 0;
+        if (vuaCalcMode === 'collect' && collectEl) {
+            totalCollect = parseMoneyVal(collectEl.value);
+            profit = totalCollect - (totalCost + shipping + vattu);
+            if (profitEl) profitEl.value = fmtNum(profit);
+        } else {
+            profit = parseMoneyVal(profitEl?.value);
+            totalCollect = totalCost + shipping + vattu + profit;
+            if (collectEl) collectEl.value = fmtNum(totalCollect);
+        }
 
         // Cập nhật bảng phân rã chi phí (Cost breakdown - Hình 2 mobile entry)
         const bdCost = document.getElementById('bd-cost');
@@ -991,6 +1037,8 @@
         document.getElementById('vua-shipping').value = '0';
         resetDesktopVuaVattuLock();
         document.getElementById('vua-profit').value = '0';
+        const vuaCollectReset = document.getElementById('vua-collect');
+        if (vuaCollectReset) vuaCollectReset.value = '0';
         const container = document.getElementById('vua-flowers-container');
         if (container) container.innerHTML = '';
         vuaFlowerCount = 0;
@@ -1412,6 +1460,7 @@
     window.setVuaType = setVuaType;
     window.removeVuaFlower = removeVuaFlower;
     window.recalcVua = recalcVua;
+    window.setVuaCalcMode = setVuaCalcMode;
     window.submitVuaOrder = submitVuaOrder;
     window.toggleDesktopVuaVattuLock = toggleDesktopVuaVattuLock;
     window.toggleVuaVattuLock = toggleDesktopVuaVattuLock;

@@ -1991,8 +1991,22 @@
                                             <input type="text" class="field-input blue money-input" id="vua-vattu" placeholder="150.000" value="150.000" readonly style="background: #f8fafc; color: var(--me-text-soft); font-weight: 800; cursor: not-allowed; transition: all 0.2s;" oninput="recalcVua()">
                                         </div>
                                         <div class="form-field">
-                                            <label>Lợi nhuận / Đóng gói (₫)</label>
-                                            <input type="text" class="field-input blue money-input" id="vua-profit" placeholder="0" oninput="recalcVua()" value="0">
+                                            <div style="display:flex; gap:6px; margin-bottom:10px; background:#f1f5f9; padding:4px; border-radius:10px;">
+                                                <button type="button" id="vua-mode-collect" onclick="setVuaCalcMode('collect')" style="flex:1; padding:7px 10px; border:none; border-radius:8px; font-size:12px; font-weight:800; cursor:pointer; background:#2563eb; color:#fff; box-shadow:0 2px 6px rgba(37,99,235,0.25); transition:all 0.2s;">
+                                                    💰 Nhập Tiền Phải Thu
+                                                </button>
+                                                <button type="button" id="vua-mode-profit" onclick="setVuaCalcMode('profit')" style="flex:1; padding:7px 10px; border:none; border-radius:8px; font-size:12px; font-weight:700; cursor:pointer; background:transparent; color:#64748b; transition:all 0.2s;">
+                                                    📈 Nhập Lợi Nhuận
+                                                </button>
+                                            </div>
+                                            <div id="vua-collect-wrap">
+                                                <label>Tiền Phải Thu (₫) <span style="font-weight:600; color:#16a34a; font-size:11.5px;">(Tự suy ra Lợi nhuận)</span></label>
+                                                <input type="text" class="field-input blue money-input" id="vua-collect" placeholder="0" oninput="recalcVua()" value="0" style="font-weight:800; color:#1d4ed8;">
+                                            </div>
+                                            <div id="vua-profit-wrap" style="display:none;">
+                                                <label>Lợi nhuận / Đóng gói (₫) <span style="font-weight:600; color:#64748b; font-size:11.5px;">(Tự suy ra Tiền phải thu)</span></label>
+                                                <input type="text" class="field-input blue money-input" id="vua-profit" placeholder="0" oninput="recalcVua()" value="0">
+                                            </div>
                                         </div>
                                         <!-- Cost breakdown matching Mobile Entry Hình 2 -->
                                         <div class="cost-breakdown" id="vua-cost-breakdown">

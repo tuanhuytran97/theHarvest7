@@ -1416,8 +1416,22 @@
                     <input type="text" class="field-input blue money-input" id="vua-vattu" placeholder="150.000" value="150.000" readonly style="background: #f8fafc; color: var(--text-soft); font-weight: 800; cursor: not-allowed; transition: all 0.2s;" oninput="recalcVua()">
                 </div>
                 <div class="form-field">
-                    <label>Lợi Nhuận</label>
-                    <input type="text" class="field-input blue money-input" id="vua-profit" placeholder="0" oninput="recalcVua()" value="0">
+                    <div style="display:flex; gap:6px; margin-bottom:10px; background:#f1f5f9; padding:4px; border-radius:10px;">
+                        <button type="button" id="vua-mode-collect" onclick="setVuaCalcMode('collect')" style="flex:1; padding:7px 10px; border:none; border-radius:8px; font-size:12px; font-weight:800; cursor:pointer; background:#2563eb; color:#fff; box-shadow:0 2px 6px rgba(37,99,235,0.25); transition:all 0.2s;">
+                            💰 Nhập Tiền Phải Thu
+                        </button>
+                        <button type="button" id="vua-mode-profit" onclick="setVuaCalcMode('profit')" style="flex:1; padding:7px 10px; border:none; border-radius:8px; font-size:12px; font-weight:700; cursor:pointer; background:transparent; color:#64748b; transition:all 0.2s;">
+                            📈 Nhập Lợi Nhuận
+                        </button>
+                    </div>
+                    <div id="vua-collect-wrap">
+                        <label>Tiền Phải Thu (₫) <span style="font-weight:600; color:#16a34a; font-size:11.5px;">(Tự suy ra Lợi nhuận)</span></label>
+                        <input type="text" class="field-input blue money-input" id="vua-collect" placeholder="0" oninput="recalcVua()" value="0" style="font-weight:800; color:#1d4ed8;">
+                    </div>
+                    <div id="vua-profit-wrap" style="display:none;">
+                        <label>Lợi Nhuận / Đóng gói (₫) <span style="font-weight:600; color:#64748b; font-size:11.5px;">(Tự suy ra Tiền phải thu)</span></label>
+                        <input type="text" class="field-input blue money-input" id="vua-profit" placeholder="0" oninput="recalcVua()" value="0">
+                    </div>
                 </div>
 
                 <!-- Cost breakdown -->
@@ -2972,6 +2986,41 @@ function removeVuaFlower(btn) {
     recalcVua();
 }
 
+let vuaCalcMode = 'collect'; // 'collect' (mặc định: nhập Tiền Phải Thu -> suy ra Lợi nhuận) | 'profit'
+
+function setVuaCalcMode(mode) {
+    vuaCalcMode = (mode === 'profit') ? 'profit' : 'collect';
+    const btnCollect = document.getElementById('vua-mode-collect');
+    const btnProfit = document.getElementById('vua-mode-profit');
+    const wrapCollect = document.getElementById('vua-collect-wrap');
+    const wrapProfit = document.getElementById('vua-profit-wrap');
+
+    if (btnCollect && btnProfit) {
+        if (vuaCalcMode === 'collect') {
+            btnCollect.style.background = '#2563eb';
+            btnCollect.style.color = '#fff';
+            btnCollect.style.fontWeight = '800';
+            btnCollect.style.boxShadow = '0 2px 6px rgba(37,99,235,0.25)';
+            btnProfit.style.background = 'transparent';
+            btnProfit.style.color = '#64748b';
+            btnProfit.style.fontWeight = '700';
+            btnProfit.style.boxShadow = 'none';
+        } else {
+            btnProfit.style.background = '#2563eb';
+            btnProfit.style.color = '#fff';
+            btnProfit.style.fontWeight = '800';
+            btnProfit.style.boxShadow = '0 2px 6px rgba(37,99,235,0.25)';
+            btnCollect.style.background = 'transparent';
+            btnCollect.style.color = '#64748b';
+            btnCollect.style.fontWeight = '700';
+            btnCollect.style.boxShadow = 'none';
+        }
+    }
+    if (wrapCollect) wrapCollect.style.display = vuaCalcMode === 'collect' ? 'block' : 'none';
+    if (wrapProfit) wrapProfit.style.display = vuaCalcMode === 'profit' ? 'block' : 'none';
+    recalcVua();
+}
+
 function recalcVua() {
     let totalCost = 0;
     let totalBoughtCost = 0;
@@ -2999,8 +3048,20 @@ function recalcVua() {
 
     const shipping = parseMoney(document.getElementById('vua-shipping').value);
     const vattu = parseMoney(document.getElementById('vua-vattu').value);
-    const profit = parseMoney(document.getElementById('vua-profit').value);
-    const total = totalCost + shipping + vattu + profit;
+    const profitInput = document.getElementById('vua-profit');
+    const collectInput = document.getElementById('vua-collect');
+
+    let profit = 0;
+    let total = 0;
+    if (vuaCalcMode === 'collect' && collectInput) {
+        total = parseMoney(collectInput.value);
+        profit = total - (totalCost + shipping + vattu);
+        if (profitInput) profitInput.value = fmtNum(profit);
+    } else {
+        profit = parseMoney(profitInput.value);
+        total = totalCost + shipping + vattu + profit;
+        if (collectInput) collectInput.value = fmtNum(total);
+    }
 
     document.getElementById('bd-cost').textContent = fmtMoney(totalCost);
     document.getElementById('bd-shipping').textContent = fmtMoney(shipping);
@@ -3325,6 +3386,8 @@ function executeSubmitVuaOrder({
     document.getElementById('vua-shipping').value = '0';
     resetMobileVuaVattuLock();
     document.getElementById('vua-profit').value = '0';
+    const vuaCollectReset = document.getElementById('vua-collect');
+    if (vuaCollectReset) vuaCollectReset.value = '0';
     document.getElementById('vua-flowers-container').innerHTML = '';
     vuaFlowerCount = 0;
     addVuaFlower();
