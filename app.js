@@ -6878,9 +6878,9 @@ document.addEventListener("DOMContentLoaded", () => {
                                 <span class="tx-line-value font-bold">${fmtMoney(c.flowerTotal)}</span>
                             </div>
                             ${c.boughtTotal > 0 ? `
-                            <div class="tx-line">
-                                <span class="tx-line-label">🛒 Tiền hoa mua ngoài</span>
-                                <span class="tx-line-value" style="color:var(--danger, #ef4444); font-weight:700;">-${fmtMoney(c.boughtTotal)}</span>
+                            <div class="tx-line" style="padding-left:18px; margin-top:-2px; margin-bottom:4px; opacity:0.88;">
+                                <span class="tx-line-label" style="font-size:11.5px; color:#64748b;">↳ Trong đó hoa mua ngoài</span>
+                                <span class="tx-line-value" style="font-size:11.5px; color:#dc2626; font-weight:700;">(${fmtMoney(c.boughtTotal)})</span>
                             </div>` : ''}
                             ${c.cp > 0 ? `
                             <div class="tx-line">
