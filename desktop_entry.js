@@ -1062,7 +1062,7 @@
     // ═══════════════════════════════════════════
     function initDesktopExpenseForm() {
         const d = document.getElementById('expense-date');
-        if (d && !d.value) d.value = getTodayISO();
+        if (d) d.value = getTodayISO();
 
         const container = document.getElementById('expense-items-container');
         if (container && container.querySelectorAll('.expense-item-card').length === 0) {
@@ -1445,6 +1445,15 @@
         window.addEventListener('focus', ensureTodayEntryDates);
         document.addEventListener('visibilitychange', () => {
             if (document.visibilityState === 'visible') ensureTodayEntryDates();
+        });
+        window.addEventListener('pageshow', (e) => {
+            if (e.persisted) {
+                const todayIso = getTodayISO();
+                ['farm-date', 'vua-date', 'expense-date'].forEach(id => {
+                    const el = document.getElementById(id);
+                    if (el) el.value = todayIso;
+                });
+            }
         });
     }
 
