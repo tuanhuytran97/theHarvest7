@@ -3669,6 +3669,16 @@ document.addEventListener("DOMContentLoaded", () => {
         if (mode === 'today') {
             if (fromEl) fromEl.value = todayIso;
             if (toEl) toEl.value = todayIso;
+        } else if (mode === '2days') {
+            const d = new Date(now);
+            d.setDate(d.getDate() - 1);
+            if (fromEl) fromEl.value = toLocalISODate(d);
+            if (toEl) toEl.value = todayIso;
+        } else if (mode === '3days') {
+            const d = new Date(now);
+            d.setDate(d.getDate() - 2);
+            if (fromEl) fromEl.value = toLocalISODate(d);
+            if (toEl) toEl.value = todayIso;
         } else if (mode === 'week') {
             const d = new Date(now);
             const day = d.getDay(); // 0=Sun, 1=Mon
