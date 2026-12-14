@@ -3513,32 +3513,54 @@
                                 </div>
                                 <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                                     <button type="button" onclick="setAuditQuickFilter('today')"
-                                        style="background: #eef2ff; border: 1px solid #c7d2fe; color: #4338ca; padding: 6px 12px; border-radius: 10px; font-size: 0.78rem; font-weight: 700; cursor: pointer; transition: all 0.15s;">
+                                        style="background: #eef2ff; border: 1px solid #c7d2fe; color: #4338ca; padding: 6px 11px; border-radius: 10px; font-size: 0.76rem; font-weight: 700; cursor: pointer; transition: all 0.15s;">
                                         📅 Hôm nay
                                     </button>
+                                    <button type="button" onclick="setAuditQuickFilter('week')"
+                                        style="background: #eef2ff; border: 1px solid #c7d2fe; color: #4338ca; padding: 6px 11px; border-radius: 10px; font-size: 0.76rem; font-weight: 700; cursor: pointer; transition: all 0.15s;">
+                                        📆 Tuần này
+                                    </button>
+                                    <button type="button" onclick="setAuditQuickFilter('7days')"
+                                        style="background: #eef2ff; border: 1px solid #c7d2fe; color: #4338ca; padding: 6px 11px; border-radius: 10px; font-size: 0.76rem; font-weight: 700; cursor: pointer; transition: all 0.15s;">
+                                        🗓️ 7 ngày qua
+                                    </button>
+                                    <button type="button" onclick="setAuditQuickFilter('month')"
+                                        style="background: #eef2ff; border: 1px solid #c7d2fe; color: #4338ca; padding: 6px 11px; border-radius: 10px; font-size: 0.76rem; font-weight: 700; cursor: pointer; transition: all 0.15s;">
+                                        📊 Tháng này
+                                    </button>
                                     <button type="button" onclick="setAuditQuickFilter('settlement')"
-                                        style="background: #f5f3ff; border: 1px solid #ddd6fe; color: #6d28d9; padding: 6px 12px; border-radius: 10px; font-size: 0.78rem; font-weight: 700; cursor: pointer; transition: all 0.15s;">
-                                        🧾 Chỉ Thu nợ / Chốt toa
+                                        style="background: #f5f3ff; border: 1px solid #ddd6fe; color: #6d28d9; padding: 6px 11px; border-radius: 10px; font-size: 0.76rem; font-weight: 700; cursor: pointer; transition: all 0.15s;">
+                                        🧾 Thu nợ / Chốt toa
                                     </button>
                                     <button type="button" onclick="resetDebtAuditFilters()"
-                                        style="background: #f8fafc; border: 1px solid #cbd5e1; color: #475569; padding: 6px 12px; border-radius: 10px; font-size: 0.78rem; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: all 0.15s;">
-                                        <i class="fa-solid fa-rotate-left"></i> Xóa bộ lọc
+                                        style="background: #f8fafc; border: 1px solid #cbd5e1; color: #475569; padding: 6px 11px; border-radius: 10px; font-size: 0.76rem; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; transition: all 0.15s;">
+                                        <i class="fa-solid fa-rotate-left"></i> Xóa lọc
+                                    </button>
+                                    <button type="button" onclick="openExportAuditModal()"
+                                        style="background: linear-gradient(135deg, #0068ff, #0284c7); border: none; color: white; padding: 7px 14px; border-radius: 10px; font-size: 0.8rem; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 4px 12px rgba(0,104,255,0.28); transition: all 0.15s;">
+                                        <i class="fa-solid fa-paper-plane"></i> Xuất gửi Zalo
                                     </button>
                                 </div>
                             </div>
-                            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px;">
+                            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px;">
                                 <div>
                                     <label style="display:block; font-size:0.74rem; font-weight:800; color:#475569; text-transform:uppercase; letter-spacing:0.3px; margin-bottom:6px;">👤 Tên khách / Vựa / Ghi chú</label>
                                     <div style="position:relative;">
                                         <i class="fa-solid fa-magnifying-glass" style="position:absolute; left:12px; top:50%; transform:translateY(-50%); color:#94a3b8; font-size:0.82rem; pointer-events:none;"></i>
-                                        <input type="text" id="audit-search-name" oninput="renderDebtAudit()" placeholder="VD: Ngọc, Chị Duyên, 13/12..."
+                                        <input type="text" id="audit-search-name" oninput="renderDebtAudit()" placeholder="VD: Ngọc, Chị Duyên..."
                                             style="width:100%; height:42px; box-sizing:border-box; padding:0 12px 0 34px; border:1.5px solid #e2e8f0; border-radius:12px; font-size:0.88rem; font-weight:600; color:#0f172a; background:#f8fafc; outline:none; transition:border-color 0.2s, background 0.2s;"
                                             onfocus="this.style.borderColor='#6366f1'; this.style.background='#fff';" onblur="this.style.borderColor='#e2e8f0'; this.style.background='#f8fafc';">
                                     </div>
                                 </div>
                                 <div>
-                                    <label style="display:block; font-size:0.74rem; font-weight:800; color:#475569; text-transform:uppercase; letter-spacing:0.3px; margin-bottom:6px;">📅 Ngày thu</label>
-                                    <input type="date" id="audit-search-date" onchange="renderDebtAudit()"
+                                    <label style="display:block; font-size:0.74rem; font-weight:800; color:#475569; text-transform:uppercase; letter-spacing:0.3px; margin-bottom:6px;">📅 Từ ngày</label>
+                                    <input type="date" id="audit-date-from" onchange="renderDebtAudit()"
+                                        style="width:100%; height:42px; box-sizing:border-box; padding:0 12px; border:1.5px solid #e2e8f0; border-radius:12px; font-size:0.88rem; font-weight:600; color:#0f172a; background:#f8fafc; outline:none; transition:border-color 0.2s, background 0.2s;"
+                                        onfocus="this.style.borderColor='#6366f1'; this.style.background='#fff';" onblur="this.style.borderColor='#e2e8f0'; this.style.background='#f8fafc';">
+                                </div>
+                                <div>
+                                    <label style="display:block; font-size:0.74rem; font-weight:800; color:#475569; text-transform:uppercase; letter-spacing:0.3px; margin-bottom:6px;">📅 Đến ngày</label>
+                                    <input type="date" id="audit-date-to" onchange="renderDebtAudit()"
                                         style="width:100%; height:42px; box-sizing:border-box; padding:0 12px; border:1.5px solid #e2e8f0; border-radius:12px; font-size:0.88rem; font-weight:600; color:#0f172a; background:#f8fafc; outline:none; transition:border-color 0.2s, background 0.2s;"
                                         onfocus="this.style.borderColor='#6366f1'; this.style.background='#fff';" onblur="this.style.borderColor='#e2e8f0'; this.style.background='#f8fafc';">
                                 </div>

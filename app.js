@@ -3614,13 +3614,17 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     window.switchDebtSubTab = switchDebtSubTab;
 
+    let lastFilteredAuditRecords = [];
+
     function resetDebtAuditFilters() {
         const nameEl = document.getElementById('audit-search-name');
-        const dateEl = document.getElementById('audit-search-date');
+        const fromEl = document.getElementById('audit-date-from');
+        const toEl = document.getElementById('audit-date-to');
         const amtEl = document.getElementById('audit-search-amount');
         const typeEl = document.getElementById('audit-filter-type');
         if (nameEl) nameEl.value = '';
-        if (dateEl) dateEl.value = '';
+        if (fromEl) fromEl.value = '';
+        if (toEl) toEl.value = '';
         if (amtEl) amtEl.value = '';
         if (typeEl) typeEl.value = 'all';
         debtAuditLimit = 50;
@@ -3630,6 +3634,19 @@ document.addEventListener("DOMContentLoaded", () => {
 
     function formatAuditVND(amount) {
         return new Intl.NumberFormat('vi-VN').format(Math.round(amount || 0)) + ' VNĐ';
+    }
+
+    function toLocalISODate(d) {
+        const yyyy = d.getFullYear();
+        const mm = String(d.getMonth() + 1).padStart(2, '0');
+        const dd = String(d.getDate()).padStart(2, '0');
+        return `${yyyy}-${mm}-${dd}`;
+    }
+
+    function isoToVNDateStr(iso) {
+        if (!iso) return '';
+        const [y, m, d] = iso.split('-');
+        return (y && m && d) ? `${d}/${m}/${y}` : iso;
     }
 
     function onAuditAmountInput(input) {
@@ -3644,20 +3661,131 @@ document.addEventListener("DOMContentLoaded", () => {
     window.onAuditAmountInput = onAuditAmountInput;
 
     function setAuditQuickFilter(mode) {
+        const now = new Date();
+        const todayIso = toLocalISODate(now);
+        const fromEl = document.getElementById('audit-date-from');
+        const toEl = document.getElementById('audit-date-to');
+
         if (mode === 'today') {
-            const now = new Date();
-            const yyyy = now.getFullYear();
-            const mm = String(now.getMonth() + 1).padStart(2, '0');
-            const dd = String(now.getDate()).padStart(2, '0');
-            const dateEl = document.getElementById('audit-search-date');
-            if (dateEl) dateEl.value = `${yyyy}-${mm}-${dd}`;
+            if (fromEl) fromEl.value = todayIso;
+            if (toEl) toEl.value = todayIso;
+        } else if (mode === 'week') {
+            const d = new Date(now);
+            const day = d.getDay(); // 0=Sun, 1=Mon
+            const diffToMon = (day === 0 ? 6 : day - 1);
+            d.setDate(d.getDate() - diffToMon);
+            if (fromEl) fromEl.value = toLocalISODate(d);
+            if (toEl) toEl.value = todayIso;
+        } else if (mode === '7days') {
+            const d = new Date(now);
+            d.setDate(d.getDate() - 6);
+            if (fromEl) fromEl.value = toLocalISODate(d);
+            if (toEl) toEl.value = todayIso;
+        } else if (mode === 'month') {
+            const d = new Date(now.getFullYear(), now.getMonth(), 1);
+            if (fromEl) fromEl.value = toLocalISODate(d);
+            if (toEl) toEl.value = todayIso;
         } else if (mode === 'settlement') {
             const typeEl = document.getElementById('audit-filter-type');
             if (typeEl) typeEl.value = 'settlement';
         }
+        debtAuditLimit = 50;
         renderDebtAudit();
     }
     window.setAuditQuickFilter = setAuditQuickFilter;
+
+    function generateAuditZaloText() {
+        const records = lastFilteredAuditRecords || [];
+        const nameRaw = (document.getElementById('audit-search-name')?.value || '').trim();
+        const dateFrom = document.getElementById('audit-date-from')?.value || '';
+        const dateTo = document.getElementById('audit-date-to')?.value || '';
+        const amtRaw = (document.getElementById('audit-search-amount')?.value || '').trim();
+        const typeFilter = document.getElementById('audit-filter-type')?.value || 'all';
+
+        let periodLabel = 'Tất cả thời gian';
+        if (dateFrom && dateTo) {
+            periodLabel = dateFrom === dateTo ? `Ngày ${isoToVNDateStr(dateFrom)}` : `Từ ${isoToVNDateStr(dateFrom)} → ${isoToVNDateStr(dateTo)}`;
+        } else if (dateFrom) {
+            periodLabel = `Từ ${isoToVNDateStr(dateFrom)} trở đi`;
+        } else if (dateTo) {
+            periodLabel = `Đến ${isoToVNDateStr(dateTo)}`;
+        }
+
+        const typeLabels = {
+            all: 'Tất cả khoản đã thu',
+            settlement: 'Chỉ Thu nợ / Chốt toa',
+            farm: 'Khách Farm',
+            vua: 'Khách Vựa'
+        };
+
+        const lines = [];
+        lines.push('📋 BÁO CÁO AUDIT ĐÃ THU');
+        lines.push(`🗓️ Thời gian: ${periodLabel}`);
+        if (nameRaw) lines.push(`👤 Lọc tên/ghi chú: ${nameRaw}`);
+        if (amtRaw) lines.push(`💰 Lọc số tiền: ${amtRaw} VNĐ`);
+        if (typeFilter !== 'all') lines.push(`🏷️ Phân loại: ${typeLabels[typeFilter] || typeFilter}`);
+        lines.push('────────────────────────');
+
+        if (records.length === 0) {
+            lines.push('(Không có giao dịch nào khớp bộ lọc)');
+        } else {
+            // Nhóm theo ngày để đồng nghiệp dễ đối chiếu trên Zalo
+            const byDate = {};
+            const dateOrder = [];
+            records.forEach(item => {
+                if (!byDate[item.dateStr]) {
+                    byDate[item.dateStr] = [];
+                    dateOrder.push(item.dateStr);
+                }
+                byDate[item.dateStr].push(item);
+            });
+
+            dateOrder.forEach(dStr => {
+                const dayItems = byDate[dStr];
+                const dayTotal = dayItems.reduce((s, x) => s + x.amount, 0);
+                lines.push(`📌 ${dStr} (${dayItems.length} GD · ${formatAuditVND(dayTotal)})`);
+                dayItems.forEach((item, idx) => {
+                    const srcTag = item.isVua ? 'Vựa' : 'Farm';
+                    const catTag = item.category === 'settlement' ? 'Thu nợ' : 'Thu trực tiếp';
+                    const detail = [item.note, item.flowerDesc].filter(Boolean).join(' · ');
+                    lines.push(`  ${idx + 1}. ${item.buyer} [${srcTag} · ${catTag}]: +${formatAuditVND(item.amount)}`);
+                    if (detail) {
+                        lines.push(`     ↳ ${detail}`);
+                    }
+                });
+            });
+        }
+
+        const totalSum = records.reduce((s, r) => s + r.amount, 0);
+        const settlementSum = records.filter(r => r.category === 'settlement').reduce((s, r) => s + r.amount, 0);
+        lines.push('────────────────────────');
+        lines.push(`✅ Tổng số lần thu: ${records.length} giao dịch`);
+        lines.push(`💰 Tổng tiền đã thu: ${formatAuditVND(totalSum)}`);
+        if (settlementSum > 0 && settlementSum !== totalSum) {
+            lines.push(`🧾 Thu nợ / Chốt toa: ${formatAuditVND(settlementSum)}`);
+        }
+        return lines.join('\n');
+    }
+
+    function openExportAuditModal() {
+        renderDebtAudit();
+        const modal = document.getElementById('export-text-modal');
+        if (!modal) return;
+
+        const titleEl = document.getElementById('export-text-title');
+        const descEl = document.getElementById('export-text-desc');
+        const contentTextarea = document.getElementById('export-text-content');
+
+        if (titleEl) titleEl.innerText = 'Xuất Lịch Sử Audit Gửi Zalo';
+        if (descEl) {
+            descEl.innerHTML = `Dưới đây là báo cáo <b>${lastFilteredAuditRecords.length} giao dịch đã thu</b> theo bộ lọc hiện tại. Bấm <b>Sao chép</b> rồi dán vào nhóm Zalo để đồng nghiệp cùng kiểm tra (audit):`;
+        }
+        if (contentTextarea) {
+            contentTextarea.value = generateAuditZaloText();
+        }
+        modal.style.display = 'flex';
+    }
+    window.openExportAuditModal = openExportAuditModal;
 
     function showMoreDebtAudit() {
         debtAuditLimit += 50;
@@ -3670,12 +3798,8 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!listEl) return;
 
         const nameQuery = normalizeSearchText(document.getElementById('audit-search-name')?.value);
-        const dateInputVal = document.getElementById('audit-search-date')?.value || '';
-        let targetDateVN = '';
-        if (dateInputVal) {
-            const [y, m, d] = dateInputVal.split('-');
-            if (y && m && d) targetDateVN = `${d}/${m}/${y}`;
-        }
+        const dateFrom = document.getElementById('audit-date-from')?.value || '';
+        const dateTo = document.getElementById('audit-date-to')?.value || '';
         const amountDigits = String(document.getElementById('audit-search-amount')?.value || '').replace(/[^\d]/g, '');
         const typeFilter = document.getElementById('audit-filter-type')?.value || 'all';
 
@@ -3715,10 +3839,12 @@ document.addEventListener("DOMContentLoaded", () => {
             if (collectedAmount <= 0) return;
 
             const dateStr = formatDateVietnamese(row.parsedDate);
+            const dateIso = toLocalISODate(row.parsedDate);
             const flowerDesc = (flower && flower !== '—' && q > 0) ? `${flower} (${new Intl.NumberFormat('vi-VN').format(q)} bông)` : '';
 
             records.push({
                 dateStr,
+                dateIso,
                 dateMs: row.parsedDate.getTime(),
                 rowNum: parseInt(row._sheetRowNumber) || 0,
                 buyer,
@@ -3742,7 +3868,8 @@ document.addEventListener("DOMContentLoaded", () => {
             if (typeFilter === 'farm' && item.isVua) return false;
             if (typeFilter === 'vua' && !item.isVua) return false;
 
-            if (targetDateVN && item.dateStr !== targetDateVN) return false;
+            if (dateFrom && item.dateIso < dateFrom) return false;
+            if (dateTo && item.dateIso > dateTo) return false;
 
             if (amountDigits && !String(item.amount).includes(amountDigits)) return false;
 
@@ -3752,6 +3879,7 @@ document.addEventListener("DOMContentLoaded", () => {
             }
             return true;
         });
+        lastFilteredAuditRecords = filtered;
 
         // Cập nhật thống kê
         const totalSum = filtered.reduce((s, r) => s + r.amount, 0);
