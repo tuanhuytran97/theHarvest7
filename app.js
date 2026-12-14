@@ -3539,7 +3539,11 @@ document.addEventListener("DOMContentLoaded", () => {
         if (vuaTotalEl) vuaTotalEl.innerText = formatCurrency(vuaDebt);
 
         // Keep detail view open if it was already open and buyer still has debt
-        if (currentSelectedBuyer && buyers[currentSelectedBuyer.name]) {
+        if (currentDebtSubTab === 'audit') {
+            if (masterView) masterView.style.display = 'none';
+            if (detailView) detailView.style.display = 'none';
+            renderDebtAudit();
+        } else if (currentSelectedBuyer && buyers[currentSelectedBuyer.name]) {
             showDebtDetail(buyers[currentSelectedBuyer.name]);
         } else {
             currentSelectedBuyer = null;
@@ -3547,6 +3551,237 @@ document.addEventListener("DOMContentLoaded", () => {
             if (detailView) detailView.style.display = 'none';
         }
     }
+
+    // ═══════════════════════════════════════════
+    //  AUDIT LỊCH SỬ ĐÃ THU (CÁC KHOẢN PHẢI THU)
+    // ═══════════════════════════════════════════
+    let currentDebtSubTab = 'list'; // 'list' | 'audit'
+    let debtAuditLimit = 50;
+
+    function normalizeSearchText(str) {
+        return String(str || '')
+            .toLowerCase()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/đ/g, 'd')
+            .trim();
+    }
+
+    function switchDebtSubTab(tab) {
+        currentDebtSubTab = (tab === 'audit') ? 'audit' : 'list';
+        const btnList = document.getElementById('btn-debt-tab-list');
+        const btnAudit = document.getElementById('btn-debt-tab-audit');
+        const masterView = document.getElementById('debt-master-view');
+        const detailView = document.getElementById('debt-detail-view');
+        const auditView = document.getElementById('debt-audit-view');
+
+        if (btnList && btnAudit) {
+            if (currentDebtSubTab === 'list') {
+                btnList.style.background = '#4f46e5';
+                btnList.style.color = 'white';
+                btnList.style.borderColor = '#4f46e5';
+                btnList.style.fontWeight = '800';
+                btnList.style.boxShadow = '0 4px 12px rgba(79,70,229,0.22)';
+                btnAudit.style.background = 'white';
+                btnAudit.style.color = '#475569';
+                btnAudit.style.borderColor = '#cbd5e1';
+                btnAudit.style.fontWeight = '700';
+                btnAudit.style.boxShadow = 'none';
+            } else {
+                btnAudit.style.background = '#4f46e5';
+                btnAudit.style.color = 'white';
+                btnAudit.style.borderColor = '#4f46e5';
+                btnAudit.style.fontWeight = '800';
+                btnAudit.style.boxShadow = '0 4px 12px rgba(79,70,229,0.22)';
+                btnList.style.background = 'white';
+                btnList.style.color = '#475569';
+                btnList.style.borderColor = '#cbd5e1';
+                btnList.style.fontWeight = '700';
+                btnList.style.boxShadow = 'none';
+            }
+        }
+
+        if (currentDebtSubTab === 'audit') {
+            if (masterView) masterView.style.display = 'none';
+            if (detailView) detailView.style.display = 'none';
+            if (auditView) auditView.style.display = 'block';
+            debtAuditLimit = 50;
+            renderDebtAudit();
+        } else {
+            if (auditView) auditView.style.display = 'none';
+            renderDebtTable();
+        }
+    }
+    window.switchDebtSubTab = switchDebtSubTab;
+
+    function resetDebtAuditFilters() {
+        const nameEl = document.getElementById('audit-search-name');
+        const dateEl = document.getElementById('audit-search-date');
+        const amtEl = document.getElementById('audit-search-amount');
+        const typeEl = document.getElementById('audit-filter-type');
+        if (nameEl) nameEl.value = '';
+        if (dateEl) dateEl.value = '';
+        if (amtEl) amtEl.value = '';
+        if (typeEl) typeEl.value = 'all';
+        debtAuditLimit = 50;
+        renderDebtAudit();
+    }
+    window.resetDebtAuditFilters = resetDebtAuditFilters;
+
+    function showMoreDebtAudit() {
+        debtAuditLimit += 50;
+        renderDebtAudit();
+    }
+    window.showMoreDebtAudit = showMoreDebtAudit;
+
+    function renderDebtAudit() {
+        const listEl = document.getElementById('debt-audit-list');
+        if (!listEl) return;
+
+        const nameQuery = normalizeSearchText(document.getElementById('audit-search-name')?.value);
+        const dateInputVal = document.getElementById('audit-search-date')?.value || '';
+        let targetDateVN = '';
+        if (dateInputVal) {
+            const [y, m, d] = dateInputVal.split('-');
+            if (y && m && d) targetDateVN = `${d}/${m}/${y}`;
+        }
+        const amountDigits = String(document.getElementById('audit-search-amount')?.value || '').replace(/[^\d]/g, '');
+        const typeFilter = document.getElementById('audit-filter-type')?.value || 'all';
+
+        const records = [];
+        (farmData || []).forEach(row => {
+            if (!row.parsedDate || isNaN(row.parsedDate.getTime())) return;
+
+            const daThu = parseFloat(String(row["Đã Thu"] || "0").replace(/[^\d]/g, '')) || 0;
+            const dtBong = parseFloat(String(row["Doanh Thu Bông"] || "0").replace(/[^\d]/g, '')) || 0;
+            const pt = parseFloat(String(row["Tiền Phải Thu"] || "0").replace(/[^\d]/g, '')) || 0;
+            const q = parseFloat(row["Số lượng"]) || 0;
+            const statusStr = String(row["Status"] || "").trim().toLowerCase();
+            const note = String(row["Ghi Chú"] || "").trim();
+            const noteLower = note.toLowerCase();
+            const loaiDT = String(row["Loại DT"] || "").trim();
+            const isVua = loaiDT.toLowerCase().includes("vựa") || loaiDT.toLowerCase().includes("vua");
+            const buyer = String(row["Người Mua"] || "Khách Lẻ").trim();
+            const flower = String(row["Phân Loại Bông"] || "").trim();
+
+            const isSettlementNote = noteLower.includes("thanh toán") || noteLower.includes("gạch nợ") || noteLower.includes("thu nợ") || noteLower.includes("thu tiền") || noteLower.includes("chốt thanh toán");
+            const isSettlementRow = daThu > 0 && (isSettlementNote || (q <= 0 && dtBong <= 0 && pt <= 0));
+
+            let collectedAmount = 0;
+            let category = 'direct';
+
+            if (isSettlementRow) {
+                collectedAmount = daThu;
+                category = 'settlement';
+            } else if (daThu > 0) {
+                collectedAmount = daThu;
+                category = 'direct';
+            } else if (daThu === 0 && statusStr === "xong" && !isVua && dtBong > 0 && !noteLower.includes("[chốt thanh toán") && !noteLower.includes("[gạch toa")) {
+                collectedAmount = dtBong;
+                category = 'direct';
+            }
+
+            if (collectedAmount <= 0) return;
+
+            const dateStr = formatDateVietnamese(row.parsedDate);
+            const flowerDesc = (flower && flower !== '—' && q > 0) ? `${flower} (${new Intl.NumberFormat('vi-VN').format(q)} bông)` : '';
+
+            records.push({
+                dateStr,
+                dateMs: row.parsedDate.getTime(),
+                rowNum: parseInt(row._sheetRowNumber) || 0,
+                buyer,
+                isVua,
+                category,
+                amount: collectedAmount,
+                note,
+                flowerDesc
+            });
+        });
+
+        // Mới nhất lên đầu
+        records.sort((a, b) => {
+            if (b.dateMs !== a.dateMs) return b.dateMs - a.dateMs;
+            return b.rowNum - a.rowNum;
+        });
+
+        // Áp dụng bộ lọc
+        const filtered = records.filter(item => {
+            if (typeFilter === 'settlement' && item.category !== 'settlement') return false;
+            if (typeFilter === 'farm' && item.isVua) return false;
+            if (typeFilter === 'vua' && !item.isVua) return false;
+
+            if (targetDateVN && item.dateStr !== targetDateVN) return false;
+
+            if (amountDigits && !String(item.amount).includes(amountDigits)) return false;
+
+            if (nameQuery) {
+                const hay = normalizeSearchText(`${item.buyer} ${item.note} ${item.flowerDesc} ${item.dateStr}`);
+                if (!hay.includes(nameQuery)) return false;
+            }
+            return true;
+        });
+
+        // Cập nhật thống kê
+        const totalSum = filtered.reduce((s, r) => s + r.amount, 0);
+        const settlementSum = filtered.filter(r => r.category === 'settlement').reduce((s, r) => s + r.amount, 0);
+        const countEl = document.getElementById('audit-stat-count');
+        const totalEl = document.getElementById('audit-stat-total');
+        const settEl = document.getElementById('audit-stat-settlement');
+        if (countEl) countEl.textContent = `${filtered.length} giao dịch`;
+        if (totalEl) totalEl.textContent = formatCurrency(totalSum);
+        if (settEl) settEl.textContent = formatCurrency(settlementSum);
+
+        // Render danh sách
+        if (filtered.length === 0) {
+            listEl.innerHTML = `<div style="text-align:center; padding:32px 16px; color:#64748b; font-weight:600;">
+                <i class="fa-solid fa-folder-open" style="font-size:2rem; color:#cbd5e1; display:block; margin-bottom:10px;"></i>
+                Không tìm thấy giao dịch đã thu nào khớp với bộ lọc.
+            </div>`;
+            const moreWrap = document.getElementById('audit-show-more-wrap');
+            if (moreWrap) moreWrap.style.display = 'none';
+            return;
+        }
+
+        const visible = filtered.slice(0, debtAuditLimit);
+        listEl.innerHTML = visible.map(item => {
+            const typeBadge = item.isVua
+                ? `<span style="background:#e0f2fe; color:#0284c7; padding:2px 8px; border-radius:6px; font-size:0.72rem; font-weight:800;">🚚 Vựa</span>`
+                : `<span style="background:#dcfce7; color:#15803d; padding:2px 8px; border-radius:6px; font-size:0.72rem; font-weight:800;">🌱 Farm</span>`;
+
+            const catBadge = item.category === 'settlement'
+                ? `<span style="background:#ede9fe; color:#6d28d9; padding:2px 8px; border-radius:6px; font-size:0.72rem; font-weight:800;">🧾 Thu nợ / Chốt toa</span>`
+                : `<span style="background:#f1f5f9; color:#475569; padding:2px 8px; border-radius:6px; font-size:0.72rem; font-weight:700;">✅ Thu trực tiếp</span>`;
+
+            const detailLine = [item.note, item.flowerDesc].filter(Boolean).join(' · ') || 'Đã thu tiền đơn hàng';
+
+            return `
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 14px; border:1px solid #e2e8f0; border-radius:14px; background:#fafafa; flex-wrap:wrap; transition:background 0.15s;"
+                     onmouseover="this.style.background='#f8fafc'" onmouseout="this.style.background='#fafafa'">
+                    <div style="display:flex; flex-direction:column; gap:4px; min-width:220px; flex:1;">
+                        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                            <span style="font-size:0.78rem; font-weight:800; color:#4f46e5; background:#eef2ff; padding:2px 8px; border-radius:6px;">📅 ${item.dateStr}</span>
+                            <span style="font-weight:800; color:#1e293b; font-size:0.95rem;">👤 ${item.buyer}</span>
+                            ${typeBadge}
+                            ${catBadge}
+                        </div>
+                        <div style="font-size:0.8rem; color:#64748b; font-weight:600; padding-left:2px;">
+                            ${detailLine}
+                        </div>
+                    </div>
+                    <div style="text-align:right; font-size:1.05rem; font-weight:900; color:#16a34a; white-space:nowrap;">
+                        +${formatCurrency(item.amount)}
+                    </div>
+                </div>
+            `;
+        }).join('');
+
+        const moreWrap = document.getElementById('audit-show-more-wrap');
+        if (moreWrap) {
+            moreWrap.style.display = filtered.length > debtAuditLimit ? 'block' : 'none';
+        }
+    }
+    window.renderDebtAudit = renderDebtAudit;
 
     // Switch to detail view
     function showDebtDetail(buyerObj) {
