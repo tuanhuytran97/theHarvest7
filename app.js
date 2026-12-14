@@ -3628,6 +3628,37 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     window.resetDebtAuditFilters = resetDebtAuditFilters;
 
+    function formatAuditVND(amount) {
+        return new Intl.NumberFormat('vi-VN').format(Math.round(amount || 0)) + ' VNĐ';
+    }
+
+    function onAuditAmountInput(input) {
+        const digits = String(input.value || '').replace(/[^\d]/g, '');
+        if (!digits) {
+            input.value = '';
+        } else {
+            input.value = new Intl.NumberFormat('vi-VN').format(parseInt(digits, 10));
+        }
+        renderDebtAudit();
+    }
+    window.onAuditAmountInput = onAuditAmountInput;
+
+    function setAuditQuickFilter(mode) {
+        if (mode === 'today') {
+            const now = new Date();
+            const yyyy = now.getFullYear();
+            const mm = String(now.getMonth() + 1).padStart(2, '0');
+            const dd = String(now.getDate()).padStart(2, '0');
+            const dateEl = document.getElementById('audit-search-date');
+            if (dateEl) dateEl.value = `${yyyy}-${mm}-${dd}`;
+        } else if (mode === 'settlement') {
+            const typeEl = document.getElementById('audit-filter-type');
+            if (typeEl) typeEl.value = 'settlement';
+        }
+        renderDebtAudit();
+    }
+    window.setAuditQuickFilter = setAuditQuickFilter;
+
     function showMoreDebtAudit() {
         debtAuditLimit += 50;
         renderDebtAudit();
@@ -3729,13 +3760,13 @@ document.addEventListener("DOMContentLoaded", () => {
         const totalEl = document.getElementById('audit-stat-total');
         const settEl = document.getElementById('audit-stat-settlement');
         if (countEl) countEl.textContent = `${filtered.length} giao dịch`;
-        if (totalEl) totalEl.textContent = formatCurrency(totalSum);
-        if (settEl) settEl.textContent = formatCurrency(settlementSum);
+        if (totalEl) totalEl.textContent = formatAuditVND(totalSum);
+        if (settEl) settEl.textContent = formatAuditVND(settlementSum);
 
         // Render danh sách
         if (filtered.length === 0) {
-            listEl.innerHTML = `<div style="text-align:center; padding:32px 16px; color:#64748b; font-weight:600;">
-                <i class="fa-solid fa-folder-open" style="font-size:2rem; color:#cbd5e1; display:block; margin-bottom:10px;"></i>
+            listEl.innerHTML = `<div style="text-align:center; padding:38px 16px; color:#64748b; font-weight:600;">
+                <i class="fa-solid fa-folder-open" style="font-size:2.2rem; color:#cbd5e1; display:block; margin-bottom:10px;"></i>
                 Không tìm thấy giao dịch đã thu nào khớp với bộ lọc.
             </div>`;
             const moreWrap = document.getElementById('audit-show-more-wrap');
@@ -3745,32 +3776,44 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const visible = filtered.slice(0, debtAuditLimit);
         listEl.innerHTML = visible.map(item => {
-            const typeBadge = item.isVua
-                ? `<span style="background:#e0f2fe; color:#0284c7; padding:2px 8px; border-radius:6px; font-size:0.72rem; font-weight:800;">🚚 Vựa</span>`
-                : `<span style="background:#dcfce7; color:#15803d; padding:2px 8px; border-radius:6px; font-size:0.72rem; font-weight:800;">🌱 Farm</span>`;
+            const isSett = item.category === 'settlement';
+            const leftAccent = isSett ? '#7c3aed' : '#10b981';
+            const iconBg = item.isVua ? '#e0f2fe' : '#dcfce7';
+            const iconColor = item.isVua ? '#0284c7' : '#16a34a';
+            const iconClass = item.isVua ? 'fa-truck' : 'fa-seedling';
 
-            const catBadge = item.category === 'settlement'
-                ? `<span style="background:#ede9fe; color:#6d28d9; padding:2px 8px; border-radius:6px; font-size:0.72rem; font-weight:800;">🧾 Thu nợ / Chốt toa</span>`
-                : `<span style="background:#f1f5f9; color:#475569; padding:2px 8px; border-radius:6px; font-size:0.72rem; font-weight:700;">✅ Thu trực tiếp</span>`;
+            const typeBadge = item.isVua
+                ? `<span style="background:#e0f2fe; color:#0369a1; padding:2px 8px; border-radius:7px; font-size:0.72rem; font-weight:800;">🚚 Vựa</span>`
+                : `<span style="background:#dcfce7; color:#15803d; padding:2px 8px; border-radius:7px; font-size:0.72rem; font-weight:800;">🌱 Farm</span>`;
+
+            const catBadge = isSett
+                ? `<span style="background:#f3e8ff; color:#6d28d9; border:1px solid #e9d5ff; padding:2px 8px; border-radius:7px; font-size:0.72rem; font-weight:800;">🧾 Thu nợ / Chốt toa</span>`
+                : `<span style="background:#f1f5f9; color:#475569; padding:2px 8px; border-radius:7px; font-size:0.72rem; font-weight:700;">✅ Thu trực tiếp</span>`;
 
             const detailLine = [item.note, item.flowerDesc].filter(Boolean).join(' · ') || 'Đã thu tiền đơn hàng';
 
             return `
-                <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 14px; border:1px solid #e2e8f0; border-radius:14px; background:#fafafa; flex-wrap:wrap; transition:background 0.15s;"
-                     onmouseover="this.style.background='#f8fafc'" onmouseout="this.style.background='#fafafa'">
-                    <div style="display:flex; flex-direction:column; gap:4px; min-width:220px; flex:1;">
-                        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                            <span style="font-size:0.78rem; font-weight:800; color:#4f46e5; background:#eef2ff; padding:2px 8px; border-radius:6px;">📅 ${item.dateStr}</span>
-                            <span style="font-weight:800; color:#1e293b; font-size:0.95rem;">👤 ${item.buyer}</span>
-                            ${typeBadge}
-                            ${catBadge}
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:14px; padding:14px 16px; border:1px solid #e2e8f0; border-left:4px solid ${leftAccent}; border-radius:14px; background:#ffffff; flex-wrap:wrap; box-shadow:0 2px 8px rgba(15,23,42,0.03); transition:transform 0.15s, box-shadow 0.15s;"
+                     onmouseover="this.style.transform='translateY(-1px)'; this.style.boxShadow='0 6px 16px rgba(15,23,42,0.07)';"
+                     onmouseout="this.style.transform='none'; this.style.boxShadow='0 2px 8px rgba(15,23,42,0.03)';">
+                    <div style="display:flex; align-items:center; gap:12px; min-width:240px; flex:1;">
+                        <div style="width:40px; height:40px; border-radius:12px; background:${iconBg}; color:${iconColor}; display:flex; align-items:center; justify-content:center; font-size:1rem; flex-shrink:0;">
+                            <i class="fa-solid ${iconClass}"></i>
                         </div>
-                        <div style="font-size:0.8rem; color:#64748b; font-weight:600; padding-left:2px;">
-                            ${detailLine}
+                        <div style="display:flex; flex-direction:column; gap:5px; min-width:0; flex:1;">
+                            <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
+                                <span style="font-size:0.75rem; font-weight:800; color:#4338ca; background:#eef2ff; padding:2px 8px; border-radius:7px;">📅 ${item.dateStr}</span>
+                                <span style="font-weight:800; color:#0f172a; font-size:0.96rem;">${item.buyer}</span>
+                                ${typeBadge}
+                                ${catBadge}
+                            </div>
+                            <div style="font-size:0.8rem; color:#64748b; font-weight:600; word-break:break-word;">
+                                ${detailLine}
+                            </div>
                         </div>
                     </div>
-                    <div style="text-align:right; font-size:1.05rem; font-weight:900; color:#16a34a; white-space:nowrap;">
-                        +${formatCurrency(item.amount)}
+                    <div style="background:#ecfdf5; border:1px solid #a7f3d0; padding:6px 12px; border-radius:10px; font-size:1rem; font-weight:900; color:#059669; white-space:nowrap;">
+                        +${formatAuditVND(item.amount)}
                     </div>
                 </div>
             `;

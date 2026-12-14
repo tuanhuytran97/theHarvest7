@@ -3500,37 +3500,61 @@
                     <!-- AUDIT LỊCH SỬ ĐÃ THU -->
                     <div id="debt-audit-view" style="display: none;">
                         <!-- Filter Card -->
-                        <div class="glass-card" style="background: white; border-radius: 20px; padding: 1.25rem 1.5rem; border: 1px solid var(--border-color); margin-bottom: 1.25rem; box-shadow: var(--shadow-sm);">
-                            <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 14px;">
-                                <div style="font-weight: 800; font-size: 1rem; color: #1e293b; display: flex; align-items: center; gap: 8px;">
-                                    <i class="fa-solid fa-magnifying-glass-dollar" style="color: #4f46e5;"></i>
-                                    Tra Cứu Lịch Sử Đã Thu (Audit)
+                        <div class="glass-card" style="background: rgba(255,255,255,0.96); backdrop-filter: blur(16px); border-radius: 22px; padding: 1.4rem 1.6rem; border: 1px solid rgba(99,102,241,0.16); margin-bottom: 1.25rem; box-shadow: 0 10px 30px -10px rgba(79,70,229,0.12);">
+                            <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid #f1f5f9;">
+                                <div style="display: flex; align-items: center; gap: 12px;">
+                                    <div style="width: 40px; height: 40px; border-radius: 12px; background: linear-gradient(135deg, #4f46e5, #6366f1); color: white; display: flex; align-items: center; justify-content: center; font-size: 1.05rem; box-shadow: 0 4px 12px rgba(79,70,229,0.28);">
+                                        <i class="fa-solid fa-magnifying-glass-dollar"></i>
+                                    </div>
+                                    <div>
+                                        <div style="font-weight: 800; font-size: 1.05rem; color: #0f172a;">Tra Cứu Lịch Sử Đã Thu (Audit)</div>
+                                        <div style="font-size: 0.78rem; color: #64748b; font-weight: 500;">Kiểm tra dòng tiền đã thu gần nhất theo tên, ngày hoặc số tiền</div>
+                                    </div>
                                 </div>
-                                <button type="button" onclick="resetDebtAuditFilters()"
-                                    style="background: #f1f5f9; border: 1px solid #cbd5e1; color: #475569; padding: 6px 12px; border-radius: 10px; font-size: 0.8rem; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;">
-                                    <i class="fa-solid fa-rotate-left"></i> Xóa bộ lọc
-                                </button>
+                                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                                    <button type="button" onclick="setAuditQuickFilter('today')"
+                                        style="background: #eef2ff; border: 1px solid #c7d2fe; color: #4338ca; padding: 6px 12px; border-radius: 10px; font-size: 0.78rem; font-weight: 700; cursor: pointer; transition: all 0.15s;">
+                                        📅 Hôm nay
+                                    </button>
+                                    <button type="button" onclick="setAuditQuickFilter('settlement')"
+                                        style="background: #f5f3ff; border: 1px solid #ddd6fe; color: #6d28d9; padding: 6px 12px; border-radius: 10px; font-size: 0.78rem; font-weight: 700; cursor: pointer; transition: all 0.15s;">
+                                        🧾 Chỉ Thu nợ / Chốt toa
+                                    </button>
+                                    <button type="button" onclick="resetDebtAuditFilters()"
+                                        style="background: #f8fafc; border: 1px solid #cbd5e1; color: #475569; padding: 6px 12px; border-radius: 10px; font-size: 0.78rem; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: all 0.15s;">
+                                        <i class="fa-solid fa-rotate-left"></i> Xóa bộ lọc
+                                    </button>
+                                </div>
                             </div>
-                            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px;">
+                            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px;">
                                 <div>
-                                    <label style="display:block; font-size:0.75rem; font-weight:700; color:#64748b; margin-bottom:5px;">👤 Tên khách / Vựa / Ghi chú</label>
-                                    <input type="text" id="audit-search-name" oninput="renderDebtAudit()" placeholder="VD: Ngọc, Chị Duyên, 13/12..."
-                                        style="width:100%; padding:9px 12px; border:1.5px solid #cbd5e1; border-radius:10px; font-size:0.88rem; outline:none;">
+                                    <label style="display:block; font-size:0.74rem; font-weight:800; color:#475569; text-transform:uppercase; letter-spacing:0.3px; margin-bottom:6px;">👤 Tên khách / Vựa / Ghi chú</label>
+                                    <div style="position:relative;">
+                                        <i class="fa-solid fa-magnifying-glass" style="position:absolute; left:12px; top:50%; transform:translateY(-50%); color:#94a3b8; font-size:0.82rem; pointer-events:none;"></i>
+                                        <input type="text" id="audit-search-name" oninput="renderDebtAudit()" placeholder="VD: Ngọc, Chị Duyên, 13/12..."
+                                            style="width:100%; height:42px; box-sizing:border-box; padding:0 12px 0 34px; border:1.5px solid #e2e8f0; border-radius:12px; font-size:0.88rem; font-weight:600; color:#0f172a; background:#f8fafc; outline:none; transition:border-color 0.2s, background 0.2s;"
+                                            onfocus="this.style.borderColor='#6366f1'; this.style.background='#fff';" onblur="this.style.borderColor='#e2e8f0'; this.style.background='#f8fafc';">
+                                    </div>
                                 </div>
                                 <div>
-                                    <label style="display:block; font-size:0.75rem; font-weight:700; color:#64748b; margin-bottom:5px;">📅 Ngày thu</label>
+                                    <label style="display:block; font-size:0.74rem; font-weight:800; color:#475569; text-transform:uppercase; letter-spacing:0.3px; margin-bottom:6px;">📅 Ngày thu</label>
                                     <input type="date" id="audit-search-date" onchange="renderDebtAudit()"
-                                        style="width:100%; padding:8px 12px; border:1.5px solid #cbd5e1; border-radius:10px; font-size:0.88rem; outline:none;">
+                                        style="width:100%; height:42px; box-sizing:border-box; padding:0 12px; border:1.5px solid #e2e8f0; border-radius:12px; font-size:0.88rem; font-weight:600; color:#0f172a; background:#f8fafc; outline:none; transition:border-color 0.2s, background 0.2s;"
+                                        onfocus="this.style.borderColor='#6366f1'; this.style.background='#fff';" onblur="this.style.borderColor='#e2e8f0'; this.style.background='#f8fafc';">
                                 </div>
                                 <div>
-                                    <label style="display:block; font-size:0.75rem; font-weight:700; color:#64748b; margin-bottom:5px;">💰 Số tiền đã thu (₫)</label>
-                                    <input type="text" id="audit-search-amount" oninput="renderDebtAudit()" placeholder="VD: 2700000 hoặc 430"
-                                        style="width:100%; padding:9px 12px; border:1.5px solid #cbd5e1; border-radius:10px; font-size:0.88rem; outline:none;">
+                                    <label style="display:block; font-size:0.74rem; font-weight:800; color:#475569; text-transform:uppercase; letter-spacing:0.3px; margin-bottom:6px;">💰 Số tiền đã thu</label>
+                                    <div style="position:relative;">
+                                        <input type="text" id="audit-search-amount" oninput="onAuditAmountInput(this)" placeholder="VD: 2.700.000"
+                                            style="width:100%; height:42px; box-sizing:border-box; padding:0 54px 0 12px; border:1.5px solid #e2e8f0; border-radius:12px; font-size:0.9rem; font-weight:800; color:#047857; background:#f8fafc; outline:none; transition:border-color 0.2s, background 0.2s;"
+                                            onfocus="this.style.borderColor='#10b981'; this.style.background='#fff';" onblur="this.style.borderColor='#e2e8f0'; this.style.background='#f8fafc';">
+                                        <span style="position:absolute; right:8px; top:50%; transform:translateY(-50%); background:#ecfdf5; color:#059669; border:1px solid #a7f3d0; font-size:0.7rem; font-weight:800; padding:3px 7px; border-radius:7px; pointer-events:none;">VNĐ</span>
+                                    </div>
                                 </div>
                                 <div>
-                                    <label style="display:block; font-size:0.75rem; font-weight:700; color:#64748b; margin-bottom:5px;">🏷️ Phân loại</label>
+                                    <label style="display:block; font-size:0.74rem; font-weight:800; color:#475569; text-transform:uppercase; letter-spacing:0.3px; margin-bottom:6px;">🏷️ Phân loại</label>
                                     <select id="audit-filter-type" onchange="renderDebtAudit()"
-                                        style="width:100%; padding:9px 12px; border:1.5px solid #cbd5e1; border-radius:10px; font-size:0.88rem; background:white; font-weight:600; outline:none;">
+                                        style="width:100%; height:42px; box-sizing:border-box; padding:0 12px; border:1.5px solid #e2e8f0; border-radius:12px; font-size:0.88rem; background:#f8fafc; color:#0f172a; font-weight:700; outline:none; cursor:pointer;">
                                         <option value="all">Tất cả khoản đã thu</option>
                                         <option value="settlement">🧾 Chỉ Thu nợ / Chốt toa</option>
                                         <option value="farm">🌱 Khách Farm</option>
@@ -3541,30 +3565,45 @@
                         </div>
 
                         <!-- Summary Stats -->
-                        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 1.25rem;">
-                            <div style="background: white; border-radius: 16px; padding: 14px 18px; border: 1px solid var(--border-color); box-shadow: var(--shadow-sm);">
-                                <div style="font-size: 0.72rem; font-weight: 800; color: #64748b; text-transform: uppercase;">Số lần thu khớp</div>
-                                <div id="audit-stat-count" style="font-size: 1.4rem; font-weight: 900; color: #4f46e5; margin-top: 2px;">0</div>
+                        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 1.25rem;">
+                            <div style="background: linear-gradient(135deg, #ffffff 0%, #eef2ff 100%); border-radius: 18px; padding: 16px 20px; border: 1px solid #c7d2fe; box-shadow: 0 6px 20px -8px rgba(79,70,229,0.18); display:flex; align-items:center; justify-content:space-between; gap:12px;">
+                                <div>
+                                    <div style="font-size: 0.72rem; font-weight: 800; color: #6366f1; text-transform: uppercase; letter-spacing: 0.5px;">Số lần thu khớp</div>
+                                    <div id="audit-stat-count" style="font-size: 1.45rem; font-weight: 900; color: #312e81; margin-top: 4px;">0</div>
+                                </div>
+                                <div style="width:44px; height:44px; border-radius:14px; background:rgba(99,102,241,0.12); color:#4f46e5; display:flex; align-items:center; justify-content:center; font-size:1.15rem;">
+                                    <i class="fa-solid fa-receipt"></i>
+                                </div>
                             </div>
-                            <div style="background: white; border-radius: 16px; padding: 14px 18px; border: 1px solid var(--border-color); box-shadow: var(--shadow-sm);">
-                                <div style="font-size: 0.72rem; font-weight: 800; color: #64748b; text-transform: uppercase;">Tổng tiền đã thu</div>
-                                <div id="audit-stat-total" style="font-size: 1.4rem; font-weight: 900; color: #16a34a; margin-top: 2px;">0 ₫</div>
+                            <div style="background: linear-gradient(135deg, #ffffff 0%, #ecfdf5 100%); border-radius: 18px; padding: 16px 20px; border: 1px solid #a7f3d0; box-shadow: 0 6px 20px -8px rgba(16,185,129,0.2); display:flex; align-items:center; justify-content:space-between; gap:12px;">
+                                <div>
+                                    <div style="font-size: 0.72rem; font-weight: 800; color: #059669; text-transform: uppercase; letter-spacing: 0.5px;">Tổng tiền đã thu</div>
+                                    <div id="audit-stat-total" style="font-size: 1.45rem; font-weight: 900; color: #065f46; margin-top: 4px;">0 VNĐ</div>
+                                </div>
+                                <div style="width:44px; height:44px; border-radius:14px; background:rgba(16,185,129,0.14); color:#059669; display:flex; align-items:center; justify-content:center; font-size:1.15rem;">
+                                    <i class="fa-solid fa-sack-dollar"></i>
+                                </div>
                             </div>
-                            <div style="background: white; border-radius: 16px; padding: 14px 18px; border: 1px solid var(--border-color); box-shadow: var(--shadow-sm);">
-                                <div style="font-size: 0.72rem; font-weight: 800; color: #64748b; text-transform: uppercase;">Thu nợ / Chốt toa</div>
-                                <div id="audit-stat-settlement" style="font-size: 1.4rem; font-weight: 900; color: #0284c7; margin-top: 2px;">0 ₫</div>
+                            <div style="background: linear-gradient(135deg, #ffffff 0%, #f0f9ff 100%); border-radius: 18px; padding: 16px 20px; border: 1px solid #bae6fd; box-shadow: 0 6px 20px -8px rgba(2,132,199,0.18); display:flex; align-items:center; justify-content:space-between; gap:12px;">
+                                <div>
+                                    <div style="font-size: 0.72rem; font-weight: 800; color: #0284c7; text-transform: uppercase; letter-spacing: 0.5px;">Thu nợ / Chốt toa</div>
+                                    <div id="audit-stat-settlement" style="font-size: 1.45rem; font-weight: 900; color: #075985; margin-top: 4px;">0 VNĐ</div>
+                                </div>
+                                <div style="width:44px; height:44px; border-radius:14px; background:rgba(2,132,199,0.12); color:#0284c7; display:flex; align-items:center; justify-content:center; font-size:1.15rem;">
+                                    <i class="fa-solid fa-file-circle-check"></i>
+                                </div>
                             </div>
                         </div>
 
                         <!-- Audit Results List -->
-                        <div class="glass-card" style="background: white; border-radius: 20px; padding: 1.25rem 1.5rem; border: 1px solid var(--border-color); box-shadow: var(--shadow-sm);">
+                        <div class="glass-card" style="background: rgba(255,255,255,0.96); backdrop-filter: blur(16px); border-radius: 22px; padding: 1.35rem 1.5rem; border: 1px solid rgba(226,232,240,0.9); box-shadow: 0 10px 30px -12px rgba(15,23,42,0.08);">
                             <div id="debt-audit-list" style="display: flex; flex-direction: column; gap: 10px;">
                                 <!-- Dynamic audit rows -->
                             </div>
-                            <div id="audit-show-more-wrap" style="display: none; text-align: center; margin-top: 16px;">
+                            <div id="audit-show-more-wrap" style="display: none; text-align: center; margin-top: 18px;">
                                 <button type="button" onclick="showMoreDebtAudit()"
-                                    style="background: #eef2ff; color: #4f46e5; border: 1.5px solid #c7d2fe; padding: 8px 20px; border-radius: 12px; font-weight: 800; font-size: 0.85rem; cursor: pointer;">
-                                    Xem thêm lịch sử cũ hơn
+                                    style="background: linear-gradient(135deg, #eef2ff, #e0e7ff); color: #4338ca; border: 1.5px solid #c7d2fe; padding: 9px 24px; border-radius: 12px; font-weight: 800; font-size: 0.85rem; cursor: pointer; box-shadow: 0 2px 8px rgba(79,70,229,0.12);">
+                                    <i class="fa-solid fa-angles-down" style="margin-right:6px;"></i>Xem thêm lịch sử cũ hơn
                                 </button>
                             </div>
                         </div>
