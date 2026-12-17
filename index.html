@@ -3494,6 +3494,10 @@
                                 style="background-color: #f59e0b; display: flex; align-items: center; justify-content: center; gap: 5px;">
                                 <i class="fa-solid fa-money-bill-wave"></i> Trả một phần
                             </button>
+                            <button id="btn-offset-debt" class="btn-primary"
+                                style="background: linear-gradient(135deg, #0ea5e9 0%, #0284c7 100%); grid-column: span 2; display: flex; align-items: center; justify-content: center; gap: 6px; font-weight: 700;">
+                                <i class="fa-solid fa-right-left"></i> 🌿 Mua hàng / Trừ nợ (Bông, lá...)
+                            </button>
                         </div>
                     </section>
 
@@ -4833,6 +4837,47 @@
                     <i class="fa-solid fa-check"></i> Xác nhận
                 </button>
                 <button id="btn-cancel-pay" class="btn-cancel-premium">
+                    Hủy bỏ
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL: Mua bông / lá / vật tư trừ nợ -->
+    <div id="modal-offset-debt" class="cash-modal-overlay" style="display:none;">
+        <div class="cash-modal-box glassmorphism">
+            <div class="modal-header-premium">
+                <div class="modal-icon-adjust" style="background: linear-gradient(135deg, #0ea5e9 0%, #0284c7 100%);">
+                    <i class="fa-solid fa-right-left"></i>
+                </div>
+                <div class="modal-title-group">
+                    <h3 id="modal-offset-title">Mua hàng trừ nợ</h3>
+                    <p id="modal-offset-subtitle">Ghi nhận mua bông, lá hoặc hàng hóa cấn trừ công nợ</p>
+                </div>
+            </div>
+
+            <div class="cash-modal-body">
+                <div class="cash-modal-field">
+                    <label><i class="fa-solid fa-calendar-day"></i> Ngày mua / trừ nợ</label>
+                    <input type="date" id="input-offset-date" autocomplete="off">
+                </div>
+                <div class="cash-modal-field">
+                    <label><i class="fa-solid fa-money-bill-wave"></i> Số tiền trừ nợ / Đã thu (VNĐ)</label>
+                    <input type="text" id="input-offset-amount" class="money-input" placeholder="VD: 125.000"
+                        autocomplete="off">
+                </div>
+                <div class="cash-modal-field">
+                    <label><i class="fa-solid fa-leaf"></i> Nội dung ghi chú (Số bông / lá / hàng đã mua)</label>
+                    <input type="text" id="input-offset-note" placeholder="VD: Mua 500 bông hồng, 10 bó lá bạc..."
+                        autocomplete="off">
+                </div>
+            </div>
+
+            <div class="cash-modal-actions">
+                <button id="btn-confirm-offset" class="btn-save-premium" style="background: linear-gradient(135deg, #0ea5e9 0%, #0284c7 100%);">
+                    <i class="fa-solid fa-check"></i> Lưu trừ nợ
+                </button>
+                <button id="btn-cancel-offset" class="btn-cancel-premium">
                     Hủy bỏ
                 </button>
             </div>
