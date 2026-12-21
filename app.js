@@ -3875,12 +3875,14 @@ document.addEventListener("DOMContentLoaded", () => {
                 dateIso,
                 dateMs: row.parsedDate.getTime(),
                 rowNum: parseInt(row._sheetRowNumber) || 0,
+                sheetRowKey: row._sheetRowNumber,
                 buyer,
                 isVua,
                 category,
                 amount: collectedAmount,
                 note,
-                flowerDesc
+                flowerDesc,
+                hasOrderData: (q > 0 || dtBong > 0 || pt > 0)
             });
         });
 
@@ -3947,6 +3949,16 @@ document.addEventListener("DOMContentLoaded", () => {
                 : `<span style="background:#f1f5f9; color:#475569; padding:2px 8px; border-radius:7px; font-size:0.72rem; font-weight:700;">✅ Thu trực tiếp</span>`;
 
             const detailLine = [item.note, item.flowerDesc].filter(Boolean).join(' · ') || 'Đã thu tiền đơn hàng';
+            const canUndo = item.rowNum >= 2;
+            const undoBtnHtml = canUndo ? `
+                <button type="button" onclick="undoDebtAuditItem(${item.rowNum})"
+                    title="Hoàn tác (Undo) khoản đã thu này về lại trạng thái chưa thu"
+                    style="background:#fff1f2; border:1px solid #fecdd3; color:#e11d48; padding:6px 11px; border-radius:10px; font-size:0.78rem; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:5px; transition:all 0.15s; white-space:nowrap;"
+                    onmouseover="this.style.background='#ffe4e6'; this.style.borderColor='#fda4af';"
+                    onmouseout="this.style.background='#fff1f2'; this.style.borderColor='#fecdd3';">
+                    <i class="fa-solid fa-rotate-left"></i> Undo
+                </button>
+            ` : '';
 
             return `
                 <div style="display:flex; align-items:center; justify-content:space-between; gap:14px; padding:14px 16px; border:1px solid #e2e8f0; border-left:4px solid ${leftAccent}; border-radius:14px; background:#ffffff; flex-wrap:wrap; box-shadow:0 2px 8px rgba(15,23,42,0.03); transition:transform 0.15s, box-shadow 0.15s;"
@@ -3968,8 +3980,11 @@ document.addEventListener("DOMContentLoaded", () => {
                             </div>
                         </div>
                     </div>
-                    <div style="background:#ecfdf5; border:1px solid #a7f3d0; padding:6px 12px; border-radius:10px; font-size:1rem; font-weight:900; color:#059669; white-space:nowrap;">
-                        +${formatAuditVND(item.amount)}
+                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                        <div style="background:#ecfdf5; border:1px solid #a7f3d0; padding:6px 12px; border-radius:10px; font-size:1rem; font-weight:900; color:#059669; white-space:nowrap;">
+                            +${formatAuditVND(item.amount)}
+                        </div>
+                        ${undoBtnHtml}
                     </div>
                 </div>
             `;
@@ -3981,6 +3996,220 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
     window.renderDebtAudit = renderDebtAudit;
+
+    function stripSettlementTags(noteText, settleDateStr) {
+        let s = String(noteText || '');
+        if (settleDateStr) {
+            const escDate = settleDateStr.replace(/\//g, '\\/');
+            const reDated = new RegExp(`\\s*\\|?\\s*\\[(?:Chốt thanh toán|Đã chốt thanh toán|Gạch toa lũy kế)\\s+ngày\\s+${escDate}\\]`, 'gi');
+            s = s.replace(reDated, '');
+        } else {
+            s = s.replace(/\s*\|?\s*\[(?:Chốt thanh toán|Đã chốt thanh toán|Gạch toa lũy kế)\s+ngày\s+[^\]]+\]/gi, '');
+        }
+        return s.replace(/^\s*\|\s*|\s*\|\s*$/g, '').trim();
+    }
+
+    async function undoDebtAuditItem(rowNumber) {
+        if (!isAuthorizedForDebt()) {
+            alert("Bạn không có quyền thực hiện hoàn tác (Undo) khoản thu!");
+            return;
+        }
+        if (!isConfigured()) {
+            alert("Vui lòng cấu hình WEB_APP_URL!");
+            return;
+        }
+
+        const item = (lastFilteredAuditRecords || []).find(r => r.rowNum === Number(rowNumber));
+        const targetRow = (farmData || []).find(r => Number(r._sheetRowNumber) === Number(rowNumber));
+        if (!item || !targetRow) {
+            alert("Không tìm thấy giao dịch cần hoàn tác. Vui lòng đồng bộ lại dữ liệu!");
+            return;
+        }
+
+        const buyer = item.buyer;
+        const settleDateStr = item.dateStr;
+        const note = item.note || '';
+        const noteLower = note.toLowerCase();
+
+        // Tìm các dòng đơn hàng cũ đã được đánh dấu "Xong" trong cùng đợt chốt toa / gạch nợ này
+        let linkedSettledRows = [];
+        if (item.category === 'settlement' && !item.hasOrderData) {
+            const isBulkOrCumulative =
+                noteLower.includes('thanh toán hết') ||
+                noteLower.includes('thanh toán cho ngày') ||
+                noteLower.includes('thu tiền ngày') ||
+                noteLower.includes('gạch nợ lũy kế');
+
+            if (isBulkOrCumulative) {
+                // Kiểm tra xem có phải "Thanh toán cho ngày dd/MM, dd/MM" cụ thể không
+                let specificShortDates = null;
+                const matchSpecific = note.match(/Thanh toán cho ngày\s+(.+)/i);
+                if (matchSpecific && matchSpecific[1]) {
+                    specificShortDates = matchSpecific[1].split(',').map(s => s.trim()).filter(Boolean);
+                }
+
+                const candidates = (farmData || []).filter(r => {
+                    if (Number(r._sheetRowNumber) === Number(rowNumber)) return false;
+                    const rBuyer = String(r["Người Mua"] || "Khách Lẻ").trim();
+                    if (rBuyer !== buyer) return false;
+                    const rStatus = String(r["Status"] || "").trim().toLowerCase();
+                    if (rStatus !== "xong") return false;
+                    const rNote = String(r["Ghi Chú"] || "");
+                    const hasSameDateTag =
+                        rNote.includes(`[Chốt thanh toán ngày ${settleDateStr}]`) ||
+                        rNote.includes(`[Đã chốt thanh toán ngày ${settleDateStr}]`) ||
+                        rNote.includes(`[Gạch toa lũy kế ngày ${settleDateStr}]`);
+                    if (!hasSameDateTag) return false;
+
+                    if (specificShortDates && specificShortDates.length > 0 && r.parsedDate) {
+                        const rDateStr = formatDateVietnamese(r.parsedDate);
+                        const parts = rDateStr.split('/');
+                        const shortD = parts.length >= 2 ? `${parts[0]}/${parts[1]}` : rDateStr;
+                        if (!specificShortDates.includes(shortD) && !specificShortDates.includes(rDateStr)) {
+                            return false;
+                        }
+                    }
+                    return true;
+                });
+
+                // Khớp tổ hợp các dòng có tổng nợ đúng bằng item.amount (hoặc toàn bộ nếu khớp tất cả)
+                const getRowRemainingBeforeSettle = (r) => {
+                    const rLoai = String(r["Loại DT"] || "").trim().toLowerCase();
+                    const isRVua = rLoai.includes("vựa") || rLoai.includes("vua");
+                    const rev = isRVua
+                        ? (parseFloat(String(r["Tiền Phải Thu"] || "0").replace(/[^\d]/g, '')) || 0)
+                        : (parseFloat(String(r["Doanh Thu Bông"] || "0").replace(/[^\d]/g, '')) || 0);
+                    const paid = parseFloat(String(r["Đã Thu"] || "0").replace(/[^\d]/g, '')) || 0;
+                    return Math.max(0, rev - paid);
+                };
+
+                const sumAll = candidates.reduce((s, r) => s + getRowRemainingBeforeSettle(r), 0);
+                if (candidates.length > 0) {
+                    if (Math.abs(sumAll - item.amount) <= 1000 || noteLower.includes('gạch nợ lũy kế')) {
+                        linkedSettledRows = candidates;
+                    } else {
+                        // Nếu trong cùng 1 ngày có nhiều lần chốt riêng lẻ, ưu tiên chọn các dòng gần dòng thanh toán nhất có tổng khớp item.amount
+                        let acc = 0;
+                        const picked = [];
+                        const sortedCand = [...candidates].sort((a, b) => (Number(b._sheetRowNumber) || 0) - (Number(a._sheetRowNumber) || 0));
+                        for (const c of sortedCand) {
+                            const val = getRowRemainingBeforeSettle(c);
+                            if (acc + val <= item.amount + 1000) {
+                                picked.push(c);
+                                acc += val;
+                            }
+                        }
+                        linkedSettledRows = Math.abs(acc - item.amount) <= 1000 ? picked : candidates;
+                    }
+                }
+            }
+        }
+
+        let confirmMsg = `Xác nhận HOÀN TÁC (Undo) khoản đã thu:\n` +
+            `• Khách hàng: ${buyer}\n` +
+            `• Ngày ghi nhận: ${settleDateStr}\n` +
+            `• Số tiền: +${formatAuditVND(item.amount)}\n` +
+            `• Nội dung: ${note || item.flowerDesc || 'Thu trực tiếp'}\n\n`;
+
+        if (!item.hasOrderData) {
+            confirmMsg += `👉 Hệ thống sẽ xóa dòng ghi nhận thu tiền này`;
+            if (linkedSettledRows.length > 0) {
+                confirmMsg += ` và mở lại trạng thái "Chưa thu" cho ${linkedSettledRows.length} dòng đơn hàng đã chốt.`;
+            } else {
+                confirmMsg += ` (công nợ của khách sẽ tăng trở lại tương ứng).`;
+            }
+        } else {
+            confirmMsg += `👉 Đơn hàng này sẽ được giữ nguyên mặt hàng, chỉ chuyển về trạng thái "Chưa thu" và đặt Đã Thu = 0.`;
+        }
+
+        if (!confirm(confirmMsg)) return;
+
+        document.body.style.cursor = 'wait';
+        try {
+            showToast(`Đang hoàn tác khoản thu ${formatAuditVND(item.amount)} của ${buyer}...`, "info");
+
+            // 1. Khôi phục các dòng đơn hàng đã bị đóng "Xong" (nếu là chốt toa / gạch nợ)
+            for (const r of linkedSettledRows) {
+                const cleanedNote = stripSettlementTags(r["Ghi Chú"] || "", settleDateStr);
+                const updRes = await fetch(CONFIG.WEB_APP_URL, {
+                    method: "POST",
+                    body: JSON.stringify({
+                        action: "update",
+                        rowNumber: Number(r._sheetRowNumber),
+                        updates: {
+                            "Status": "",
+                            "Ghi Chú": cleanedNote
+                        },
+                        token: getToken()
+                    }),
+                    headers: { "Content-Type": "text/plain;charset=utf-8" }
+                });
+                const updJson = await updRes.json();
+                if (updJson.status !== "success") {
+                    throw new Error(updJson.message || `Lỗi khi mở lại dòng #${r._sheetRowNumber}`);
+                }
+                r["Status"] = "";
+                r["Ghi Chú"] = cleanedNote;
+            }
+
+            // 2. Xử lý chính dòng giao dịch thu tiền
+            if (!item.hasOrderData) {
+                // Dòng thuần thu nợ / trả một phần / trừ nợ -> Xóa dòng (thực hiện SAU khi update các dòng trên để không lệch rowNumber)
+                const delRes = await fetch(CONFIG.WEB_APP_URL, {
+                    method: "POST",
+                    body: JSON.stringify({
+                        action: "deleteByRow",
+                        rowNumber: Number(rowNumber),
+                        context: "all",
+                        token: getToken()
+                    }),
+                    headers: { "Content-Type": "text/plain;charset=utf-8" }
+                });
+                const delJson = await delRes.json();
+                if (delJson.status !== "success") {
+                    throw new Error(delJson.message || "Lỗi khi xóa dòng thanh toán");
+                }
+                const idx = farmData.findIndex(r => Number(r._sheetRowNumber) === Number(rowNumber));
+                if (idx > -1) farmData.splice(idx, 1);
+            } else {
+                // Dòng đơn hàng thu trực tiếp -> Giữ đơn hàng, reset Đã Thu & Status về chưa thu
+                const cleanedNote = stripSettlementTags(targetRow["Ghi Chú"] || "", "");
+                const updRes = await fetch(CONFIG.WEB_APP_URL, {
+                    method: "POST",
+                    body: JSON.stringify({
+                        action: "update",
+                        rowNumber: Number(rowNumber),
+                        updates: {
+                            "Status": "",
+                            "Đã Thu": "",
+                            "Ghi Chú": cleanedNote
+                        },
+                        token: getToken()
+                    }),
+                    headers: { "Content-Type": "text/plain;charset=utf-8" }
+                });
+                const updJson = await updRes.json();
+                if (updJson.status !== "success") {
+                    throw new Error(updJson.message || "Lỗi khi hoàn tác trạng thái thu của đơn hàng");
+                }
+                targetRow["Status"] = "";
+                targetRow["Đã Thu"] = "";
+                targetRow["Ghi Chú"] = cleanedNote;
+            }
+
+            showToast(`Đã hoàn tác (Undo) khoản thu ${formatAuditVND(item.amount)} của ${buyer}!`, "success");
+            renderDebtAudit();
+            if (typeof applyFiltersAndRender === 'function') applyFiltersAndRender();
+            const syncBtnGlobal = document.getElementById('sync-gsheet-btn');
+            if (syncBtnGlobal) syncBtnGlobal.click();
+        } catch (err) {
+            console.error(err);
+            alert("Lỗi khi hoàn tác khoản thu: " + err.message);
+        } finally {
+            document.body.style.cursor = 'default';
+        }
+    }
+    window.undoDebtAuditItem = undoDebtAuditItem;
 
     // Switch to detail view
     function showDebtDetail(buyerObj) {
