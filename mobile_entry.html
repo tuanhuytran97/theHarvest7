@@ -5586,6 +5586,9 @@ function handleMobileImageChosen(input) {
     reader.readAsDataURL(file);
 }
 
+let mobileDetectedBuyer = null;
+let mobileDetectedDateIso = null;
+
 async function parseMobileImageWithAI() {
     if (!mobileUploadedImageBase64) {
         alert('Vui lòng chụp ảnh hoặc chọn ảnh từ thiết bị trước!');
@@ -5595,31 +5598,45 @@ async function parseMobileImageWithAI() {
     const originalText = parseBtn ? parseBtn.innerHTML : '';
     if (parseBtn) {
         parseBtn.disabled = true;
-        parseBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Đang phân tích bằng Gemini AI...';
+        parseBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Đang phân tích bằng Gemini 4 AI...';
     }
 
     try {
         const apiKey = (typeof CONFIG !== 'undefined' ? CONFIG.GEMINI_API_KEY : '') || '';
         if (!apiKey) throw new Error('Chưa cấu hình GEMINI_API_KEY trong file config.js!');
 
+        const currentYear = new Date().getFullYear();
         const prompt = `Bạn là trợ lý AI chuyên nghiệp phân tích hóa đơn, sổ tay ghi chép giao bông và tin nhắn đặt hàng nông sản (đặc biệt là hoa tươi Đà Lạt).
-Hãy trích xuất tất cả các dòng giao bông từ hình ảnh thành một mảng JSON các đối tượng.
+Năm hiện tại là ${currentYear}. Hãy trích xuất tên khách hàng (nếu có ở đầu giấy), ngày giao và tất cả các dòng giao bông từ hình ảnh thành JSON Object chuẩn:
 
-Cấu trúc mỗi phần tử:
 {
-  "date": "YYYY-MM-DD",
-  "type": "tên loại hoa chuẩn hóa",
-  "qty": số lượng,
-  "price": đơn giá
+  "buyer": "Tên khách hàng nếu có ở đầu giấy (ví dụ: Dương, Quân, Ngọc...) hoặc null",
+  "date": "YYYY-MM-DD", // Ngày giao bông (ví dụ "23/12" -> "${currentYear}-12-23", bắt buộc dùng năm ${currentYear} nếu ảnh không ghi năm), hoặc null
+  "items": [
+    {
+      "type": "tên loại hoa chuẩn hóa",
+      "qty": số lượng,
+      "price": đơn giá
+    }
+  ]
 }
 
-HƯỚNG DẪN QUAN TRỌNG VỀ NHẬN DIỆN CHỮ VIẾT TAY & CÔNG THỨC:
-1. Tên hoa phổ biến: Ô Hồng, Lạc Thần, Vitto, Trắng ủ, Hỷ Trứng, Vàng Hà Lan, Vàng HL, Kem, Simmo, Xô ngoại, Xô nội, Ecuador, Ecu, Pháp, Quốc Vương, Cam QV, Victor Vàng, Capu.
-2. Quy tắc đơn giá:
-   - Trong sổ tay thường ghi [Tên hoa] [SL] x [Đơn giá rút gọn] = [Thành tiền nghìn đồng]. Ví dụ: 800 x 19 = 1520 -> SL: 800, đơn giá: 1900đ.
-   - 400 x 25 = 1000 -> SL: 400, đơn giá: 2500đ.
-   - Đơn giá thực tế cho mỗi bông luôn trong khoảng 500đ đến 15.000đ.
-Chỉ trả về JSON thuần túy (mảng các object). Không bao quanh bởi markdown formatting.`;
+HƯỚNG DẪN NHẬN DIỆN CHỮ VIẾT TAY:
+1. Tên hoa chuẩn hóa:
+   - "Kem" -> "Kem"
+   - "HL", "HLan", "Hlam", "Hà Lan", "Vàng Hà Lan" -> "Vàng Hà Lan"
+   - "Vitto", "Vito", "Vit", "Vijo", "Vịto" -> "Vitto" (Tuyệt đối KHÔNG ghi "Vịt")
+   - "Pháp", "phap" -> "Pháp"
+   - "Lạc", "Lac", "Lae", "Lại", "Lạc Thần" -> "Lạc Thần"
+   - "Trắng", "Trắng ủ", "Trảy", "Trày" -> "Trắng ủ"
+   - "Ecu", "Ecuador" -> "Ecuador"
+   - "Ô Hồng", "ohg", "ôhg", "ô hg", "ôhy" -> "Ô Hồng"
+   - "Hỷ", "Hý", "Hỷ Trứng" -> "Hỷ Trứng"
+   - "QV", "Quốc Vương" -> "Quốc Vương"
+   - "Capu" -> "Capu", "Simmo" -> "Simmo", "Xô ngoại" -> "Xô ngoại", "Xô nội" -> "Xô nội", "Xô Đỏ" -> "Xô Đỏ", "Victor Vàng" -> "Victor Vàng".
+2. Dòng đầu tiên trên giấy thường là [Tên khách] [Ngày/Tháng] (ví dụ "Dương 23/12") -> đưa vào buyer & date, KHÔNG đưa vào items.
+3. Các dòng tiếp theo dạng [Tên hoa] [SL] x [Đơn giá rút gọn] (ví dụ: "Kem 150 x 18" -> qty: 150, price: 1800).
+Chỉ trả về JSON thuần túy.`;
 
         const payload = {
             contents: [{
@@ -5637,17 +5654,49 @@ Chỉ trả về JSON thuần túy (mảng các object). Không bao quanh bởi 
         };
 
         const result = await callGeminiAPI(payload, apiKey);
-        let text = result.candidates[0].content.parts[0].text.trim();
-        if (text.startsWith('```json')) text = text.substring(7);
-        if (text.startsWith('```')) text = text.substring(3);
-        if (text.endsWith('```')) text = text.substring(0, text.length - 3);
-        text = text.trim();
+        const parts = result?.candidates?.[0]?.content?.parts || [];
+        const textPart = parts.find(p => !p.thought && p.text) || parts[0];
+        let text = (textPart?.text || '').trim();
+        text = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
 
-        const items = JSON.parse(text);
+        let parsedJson;
+        try {
+            parsedJson = JSON.parse(text);
+        } catch (_) {
+            const objM = text.match(/\{[\s\S]*\}/);
+            const arrM = text.match(/\[\s*\{[\s\S]*\}\s*\]/);
+            if (objM) parsedJson = JSON.parse(objM[0]);
+            else if (arrM) parsedJson = JSON.parse(arrM[0]);
+            else throw new Error('Không đọc được dữ liệu JSON từ AI.');
+        }
+
+        const items = Array.isArray(parsedJson) ? parsedJson : (parsedJson?.items || []);
+        mobileDetectedBuyer = (!Array.isArray(parsedJson) && parsedJson?.buyer) ? String(parsedJson.buyer).trim() : null;
+        mobileDetectedDateIso = null;
+        if (!Array.isArray(parsedJson) && parsedJson?.date && typeof parsedJson.date === 'string') {
+            const dp = parsedJson.date.trim().split('-');
+            if (dp.length >= 3) {
+                let yr = parseInt(dp[0], 10) || currentYear;
+                if (yr < currentYear - 1) yr = currentYear;
+                mobileDetectedDateIso = `${yr}-${String(parseInt(dp[1], 10) || 1).padStart(2, '0')}-${String(parseInt(dp[2], 10) || 1).padStart(2, '0')}`;
+            }
+        }
+
         if (!Array.isArray(items) || items.length === 0) {
             alert('Không tìm thấy dòng giao bông nào từ hình ảnh này!');
             return;
         }
+
+        const mobileFlowerAliases = {
+            'hlam': 'Vàng Hà Lan', 'hlan': 'Vàng Hà Lan', 'hl': 'Vàng Hà Lan', 'hà lan': 'Vàng Hà Lan',
+            'vịt': 'Vitto', 'vit': 'Vitto', 'vitto': 'Vitto', 'vito': 'Vitto', 'vit to': 'Vitto', 'vijo': 'Vitto', 'vịto': 'Vitto',
+            'lae': 'Lạc Thần', 'lại': 'Lạc Thần', 'lạc': 'Lạc Thần', 'lac': 'Lạc Thần',
+            'trảy': 'Trắng ủ', 'trày': 'Trắng ủ', 'trắng': 'Trắng ủ', 'trang': 'Trắng ủ',
+            'ecu': 'Ecuador', 'ecou': 'Ecuador',
+            'ôhg': 'Ô Hồng', 'ohg': 'Ô Hồng', 'ô hg': 'Ô Hồng', 'ôhy': 'Ô Hồng', 'ô-hy': 'Ô Hồng', 'đhy': 'Ô Hồng', 'ông': 'Ô Hồng', 'hly': 'Ô Hồng',
+            'hỷ': 'Hỷ Trứng', 'hý': 'Hỷ Trứng', 'kỷ': 'Hỷ Trứng', 'hy': 'Hỷ Trứng',
+            'phap': 'Pháp', 'pháp': 'Pháp', 'qv': 'Quốc Vương'
+        };
 
         mobileParsedRows = items.map(item => {
             let p = parseFloat(item.price) || 0;
@@ -5656,8 +5705,8 @@ Chỉ trả về JSON thuần túy (mảng các object). Không bao quanh bởi 
             }
             let t = (item.type || 'Bông').trim();
             const lt = t.toLowerCase();
-            if (lt === 'vịt' || lt === 'vit' || lt === 'vitto' || lt === 'vito' || lt === 'vit to' || lt === 'vijo') {
-                t = 'Vitto';
+            if (mobileFlowerAliases[lt]) {
+                t = mobileFlowerAliases[lt];
             }
             return {
                 type: t,
@@ -5711,6 +5760,10 @@ function applyMobileParsedItems() {
     if (!mobileParsedRows || mobileParsedRows.length === 0) return;
 
     if (mobileImportTarget === 'vua') {
+        const buyerEl = document.getElementById('vua-buyer');
+        if (buyerEl && !buyerEl.value.trim() && mobileDetectedBuyer) buyerEl.value = mobileDetectedBuyer;
+        const dateEl = document.getElementById('vua-date');
+        if (dateEl && mobileDetectedDateIso && (typeof isAdmin !== 'function' || isAdmin())) dateEl.value = mobileDetectedDateIso;
         const container = document.getElementById('vua-flowers-container');
         if (container) {
             container.innerHTML = '';
@@ -5731,6 +5784,10 @@ function applyMobileParsedItems() {
             if (typeof recalcVua === 'function') recalcVua();
         }
     } else {
+        const buyerEl = document.getElementById('farm-buyer');
+        if (buyerEl && !buyerEl.value.trim() && mobileDetectedBuyer) buyerEl.value = mobileDetectedBuyer;
+        const dateEl = document.getElementById('farm-date');
+        if (dateEl && mobileDetectedDateIso && (typeof isAdmin !== 'function' || isAdmin())) dateEl.value = mobileDetectedDateIso;
         const container = document.getElementById('farm-flowers-container');
         if (container) {
             container.innerHTML = '';

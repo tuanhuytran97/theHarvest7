@@ -6572,7 +6572,7 @@
                 <h3 style="margin: 0; font-size: 1.2rem; font-weight: 800; color: var(--primary-color); display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                     <i class="fa-solid fa-file-import"></i> Nhập Dữ Liệu Ngày & Hình Ảnh
                     <span style="font-size: 0.72rem; background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%); color: #1d4ed8; padding: 3px 9px; border-radius: 9999px; border: 1px solid #bfdbfe; font-weight: 700; display: inline-flex; align-items: center; gap: 4px;">
-                        <i class="fa-solid fa-wand-magic-sparkles"></i> Gemini 3.8 Flash AI
+                        <i class="fa-solid fa-wand-magic-sparkles"></i> Gemini 4 AI
                     </span>
                 </h3>
                 <button type="button" id="close-import-modal-btn" style="background: rgba(0,0,0,0.05); border: none; color: #475569; width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: all 0.2s;"><i class="fa-solid fa-xmark"></i></button>
@@ -6680,6 +6680,7 @@ placeholder="Ví dụ:&#10;Ngày 3-7&#10;50 ôhg x 10&#10;Ngày 4-7&#10;60 ôhg 
                 </div>
 
                 <!-- Preview Area -->
+                <div id="import-preview-container" style="display: none; border-top: 1px solid #e2e8f0; padding-top: 1rem;">
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
                         <h4 style="margin: 0; color: #1e293b; font-size: 0.95rem; font-weight: 800;">📋 Kết quả phân tích (<span id="import-count">0</span> dòng)</h4>
                         <button type="button" id="btn-add-import-row" style="background: #e0f2fe; color: #0284c7; border: 1px solid #bae6fd; border-radius: 6px; padding: 5px 12px; font-size: 0.8rem; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 4px; transition: all 0.2s;">

@@ -4309,12 +4309,12 @@ document.addEventListener("DOMContentLoaded", () => {
             const paymentNotesSummaryHtml = paymentItems.length > 0
                 ? `<div style="margin-top: 5px; display: flex; flex-direction: column; gap: 3px;">
                     ${paymentItems.map(p => {
-                        const reasonLabel = escapeHtmlAttr(p.note || 'Thanh toán một phần');
-                        return `<div style="font-size: 0.76rem; color: #047857; background: #ecfdf5; border: 1px solid #a7f3d0; padding: 3px 8px; border-radius: 6px; display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+                    const reasonLabel = escapeHtmlAttr(p.note || 'Thanh toán một phần');
+                    return `<div style="font-size: 0.76rem; color: #047857; background: #ecfdf5; border: 1px solid #a7f3d0; padding: 3px 8px; border-radius: 6px; display: flex; justify-content: space-between; align-items: center; gap: 8px;">
                             <span style="word-break: break-word;"><i class="fa-solid fa-note-sticky" style="margin-right: 4px; opacity: 0.8;"></i>${reasonLabel}</span>
                             <span style="font-weight: 800; white-space: nowrap;">${formatCurrency(p.amount)}</span>
                         </div>`;
-                    }).join('')}
+                }).join('')}
                    </div>`
                 : '';
 
@@ -5866,8 +5866,8 @@ document.addEventListener("DOMContentLoaded", () => {
             const d = new Date(reportDateInput.value + 'T00:00:00');
             d.setDate(d.getDate() + delta);
             const yyyy = d.getFullYear();
-            const mm   = String(d.getMonth() + 1).padStart(2, '0');
-            const dd   = String(d.getDate()).padStart(2, '0');
+            const mm = String(d.getMonth() + 1).padStart(2, '0');
+            const dd = String(d.getDate()).padStart(2, '0');
             reportDateInput.value = `${yyyy}-${mm}-${dd}`;
             if (reportYearSelect && [...reportYearSelect.options].some(o => o.value === String(yyyy))) {
                 reportYearSelect.value = String(yyyy);
@@ -5918,7 +5918,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (prevYearBtn && nextYearBtn && reportYearSelect) {
         const updateYearNavBtns = () => {
             const opts = [...reportYearSelect.options];
-            const idx  = reportYearSelect.selectedIndex;
+            const idx = reportYearSelect.selectedIndex;
             // prev (left) = older year = higher index; disable when at last (oldest)
             prevYearBtn.disabled = (idx >= opts.length - 1);
             // next (right) = newer year = lower index; disable when at first (newest)
@@ -5926,7 +5926,7 @@ document.addEventListener("DOMContentLoaded", () => {
         };
         const shiftYear = (delta) => {
             const opts = [...reportYearSelect.options];
-            const idx  = reportYearSelect.selectedIndex + delta;
+            const idx = reportYearSelect.selectedIndex + delta;
             if (idx >= 0 && idx < opts.length) {
                 reportYearSelect.selectedIndex = idx;
                 updateYearNavBtns();
@@ -10842,7 +10842,7 @@ document.addEventListener("DOMContentLoaded", () => {
                         beginAtZero: true,
                         grid: { color: 'rgba(0,0,0,0.05)' },
                         ticks: {
-                            callback: function(val) {
+                            callback: function (val) {
                                 return formatNumber(val) + ' tr';
                             }
                         }
@@ -14019,7 +14019,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     const expNote = item.querySelector('.exp-note').value;
 
                     if (expAmount > 0) {
-                        const expClientId = `EXP_${Date.now()}_${Math.floor(Math.random()*9999)}`;
+                        const expClientId = `EXP_${Date.now()}_${Math.floor(Math.random() * 9999)}`;
                         payloadRowsStr.push({
                             "action": "add_expense",
                             "clientId": expClientId,
@@ -16317,7 +16317,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 let allRowsExtracted = [];
                 try {
                     for (let i = 0; i < uploadedImages.length; i++) {
-                        btnParseImport.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Đang phân tích ảnh ${i + 1}/${uploadedImages.length} bằng Gemini 3.8 Flash AI...`;
+                        btnParseImport.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Đang phân tích ảnh ${i + 1}/${uploadedImages.length} bằng Gemini 4 AI...`;
                         const img = uploadedImages[i];
                         const rows = await parseImportImageWithAI(img.base64Data, img.mimeType);
                         if (Array.isArray(rows)) {
@@ -16349,6 +16349,14 @@ document.addEventListener("DOMContentLoaded", () => {
     const flowerMap = {
         'ôhg': 'Ô Hồng',
         'ohg': 'Ô Hồng',
+        'ô hg': 'Ô Hồng',
+        'o hg': 'Ô Hồng',
+        'ôhy': 'Ô Hồng',
+        'ô-hy': 'Ô Hồng',
+        'đhy': 'Ô Hồng',
+        'ông': 'Ô Hồng',
+        'ong': 'Ô Hồng',
+        'hly': 'Ô Hồng',
         'ô hồng': 'Ô Hồng',
         'o hong': 'Ô Hồng',
         'ôh': 'Ô Hồng',
@@ -16364,6 +16372,7 @@ document.addEventListener("DOMContentLoaded", () => {
         'ecu': 'Ecuador',
         'ecuador': 'Ecuador',
         'e cu': 'Ecuador',
+        'ecou': 'Ecuador',
         'pháp': 'Pháp',
         'phap': 'Pháp',
         'trắng ủ': 'Trắng ủ',
@@ -16372,6 +16381,10 @@ document.addEventListener("DOMContentLoaded", () => {
         'trang': 'Trắng ủ',
         'trắm': 'Trắng ủ',
         'tram': 'Trắng ủ',
+        'trảy': 'Trắng ủ',
+        'trày': 'Trắng ủ',
+        'tray': 'Trắng ủ',
+        'trăy': 'Trắng ủ',
         'qv': 'Quốc Vương',
         'qv,': 'Quốc Vương',
         'quốc vương': 'Quốc Vương',
@@ -16380,6 +16393,10 @@ document.addEventListener("DOMContentLoaded", () => {
         'vang ha lan': 'Vàng Hà Lan',
         'vhl': 'Vàng Hà Lan',
         'hl': 'Vàng Hà Lan',
+        'hlan': 'Vàng Hà Lan',
+        'hlam': 'Vàng Hà Lan',
+        'h lan': 'Vàng Hà Lan',
+        'h lam': 'Vàng Hà Lan',
         'hà lan': 'Vàng Hà Lan',
         'ha lan': 'Vàng Hà Lan',
         'kem': 'Kem',
@@ -16393,6 +16410,9 @@ document.addEventListener("DOMContentLoaded", () => {
         'victor': 'Victor Vàng',
         'lạc': 'Lạc Thần',
         'lac': 'Lạc Thần',
+        'lại': 'Lạc Thần',
+        'lae': 'Lạc Thần',
+        'lai': 'Lạc Thần',
         'lạc thần': 'Lạc Thần',
         'lac than': 'Lạc Thần',
         'lac t': 'Lạc Thần',
@@ -16401,6 +16421,8 @@ document.addEventListener("DOMContentLoaded", () => {
         'hy trung': 'Hỷ Trứng',
         'hỷ trùng': 'Hỷ Trứng',
         'hỷ': 'Hỷ Trứng',
+        'hý': 'Hỷ Trứng',
+        'kỷ': 'Hỷ Trứng',
         'hy': 'Hỷ Trứng',
         'hỷ s': 'Hỷ Trứng',
         'hy s': 'Hỷ Trứng',
@@ -16415,6 +16437,7 @@ document.addEventListener("DOMContentLoaded", () => {
         'vitto': 'Vitto',
         'vit to': 'Vitto',
         'vito': 'Vitto',
+        'v.tổ': 'Vitto',
         'vit': 'Vitto',
         'vịt': 'Vitto',
         'vijo': 'Vitto',
@@ -16448,54 +16471,64 @@ document.addEventListener("DOMContentLoaded", () => {
             throw new Error("Chưa cấu hình GEMINI_API_KEY trong file config.js!");
         }
 
-        const prompt = `Bạn là trợ lý AI chuyên nghiệp phân tích hóa đơn, sổ tay ghi chép giao bông và tin nhắn đặt hàng nông sản (đặc biệt là hoa tươi Đà Lạt).
-Hãy trích xuất tất cả các dòng giao bông từ hình ảnh thành một mảng JSON các đối tượng.
+        const currentYear = (modalImportDate && modalImportDate.value)
+            ? (parseInt(modalImportDate.value.split('-')[0], 10) || new Date().getFullYear())
+            : new Date().getFullYear();
 
-Cấu trúc mỗi phần tử:
+        const prompt = `Bạn là trợ lý AI chuyên nghiệp phân tích hóa đơn, sổ tay ghi chép giao bông và tin nhắn đặt hàng nông sản (đặc biệt là hoa tươi Đà Lạt).
+Năm hiện tại là ${currentYear}. Hãy trích xuất tên khách hàng (nếu có ở đầu giấy), ngày giao và tất cả các dòng giao bông từ hình ảnh thành một JSON Object chuẩn.
+
+Cấu trúc JSON trả về:
 {
-  "date": "YYYY-MM-DD", // Ngày giao bông (ví dụ: ngày 3/10 hoặc "Tư 3/10" của năm 2026 sẽ là "2026-10-03"). Nếu ảnh ghi ngày tháng theo phong cách Việt Nam (ngày/tháng hoặc ngày-tháng), hãy hiểu là Ngày/Tháng. Nếu trong hình ảnh không có thông tin ngày, hãy để giá trị null.
-  "type": "tên loại hoa chuẩn hóa", 
-  "qty": số lượng, // Dạng số nguyên hoặc thập phân
-  "price": đơn giá // Đơn giá thực tế trên mỗi bông (VNĐ).
+  "buyer": "Tên khách hàng nếu có ghi ở đầu trang (ví dụ: Dương, Quân, Ngọc...), hoặc null nếu không có",
+  "date": "YYYY-MM-DD", // Ngày giao bông chung trên phiếu (ví dụ: "23/12" -> "${currentYear}-12-23"). Nếu ảnh chỉ ghi ngày/tháng không ghi năm, BẮT BUỘC dùng năm ${currentYear}. Nếu không có ngày, để null.
+  "items": [
+    {
+      "date": "YYYY-MM-DD", // Ngày riêng của dòng (nếu có nhiều ngày trên cùng trang), hoặc cùng ngày chung, hoặc null
+      "type": "tên loại hoa chuẩn hóa",
+      "qty": số lượng, // Dạng số nguyên hoặc thập phân
+      "price": đơn giá // Đơn giá thực tế trên mỗi bông (VNĐ) hoặc số ghi tắt sau dấu x
+    }
+  ]
 }
 
 HƯỚNG DẪN QUAN TRỌNG VỀ NHẬN DIỆN CHỮ VIẾT TAY & CÔNG THỨC:
-1. Tên loại hoa phổ biến và ký hiệu viết tắt:
+1. Tên loại hoa phổ biến và ký hiệu viết tắt viết tay:
    - "pháp", "phap" -> "Pháp"
-   - "Vitto", "vitto", "Vit to", "Vit", "Vito", "Vijo", "Vịto" -> "Vitto" (LƯU Ý ĐẶC BIỆT: Tên hoa là "Vitto", tuyệt đối KHÔNG nhận diện thành "Vịt")
-   - "Lạc", "Lạc Thần", "Lac", "Lac T" -> "Lạc Thần"
+   - "Vitto", "vitto", "Vit to", "Vit", "Vito", "Vijo", "Vịto" -> "Vitto" (Tuyệt đối KHÔNG nhận diện thành "Vịt")
+   - "Lạc", "Lạc Thần", "Lac", "Lac T", "Lae", "Lại" -> "Lạc Thần"
    - "Quốc Vương", "QV", "qv", "QV," -> "Quốc Vương"
-   - "Trắng", "Trắng ủ", "Trắm", "Trang" -> "Trắng ủ"
-   - "Hỷ", "Hỷ s", "hỷ s", "Hỷ Trứng", "Hy" -> "Hỷ Trứng"
+   - "Trắng", "Trắng ủ", "Trắm", "Trang", "Trảy", "Trày" -> "Trắng ủ"
+   - "Hỷ", "Hý", "Hỷ s", "hỷ s", "Hỷ Trứng", "Hy" -> "Hỷ Trứng"
    - "Ô Đỏ", "Xô Đỏ", "ô do", "o do", "ô đỏ" -> "Xô Đỏ"
    - "Keo", "kẹo", "keo" -> "Keo"
    - "Capu", "Caipu", "capu" -> "Capu"
-   - "Ecu", "Ecu ", "Equ", "Ecou" -> "Ecuador"
-   - "HL", "Hà Lan", "Vàng Hà Lan" -> "Vàng Hà Lan"
+   - "Ecu", "Equ", "Ecou" -> "Ecuador"
+   - "HL", "HLan", "Hlam", "Hà Lan", "Vàng Hà Lan" -> "Vàng Hà Lan"
    - "Kem" -> "Kem"
    - "Simô", "Simo", "Simmo", "Sin" -> "Simmo"
-   - "Ô Hồng", "ohg", "ôhg", "ôh" -> "Ô Hồng"
+   - "Ô Hồng", "ohg", "ôhg", "ô hg", "ôhy", "ôh" -> "Ô Hồng"
    - "Xô", "Xô ngoại", "xo" -> "Xô ngoại"
    - "Xô nội" -> "Xô nội"
    - "Victor Vàng" -> "Victor Vàng"
 
-2. Quy tắc đơn giá & bảng viết tay 3 cột:
-   - Trong sổ tay thường ghi theo cấu trúc cột: [Tên hoa] | [Số lượng] | [x Đơn giá].
+2. Quy tắc dòng tiêu đề & bảng viết tay:
+   - Dòng đầu tiên trên giấy thường ghi: [Tên khách hàng] [Ngày/Tháng] (ví dụ: "Dương 23/12" -> buyer: "Dương", date: "${currentYear}-12-23"). KHÔNG đưa dòng tiêu đề tên khách này vào danh sách items.
+   - Các dòng bên dưới có cấu trúc: [Tên hoa] | [Số lượng] x [Đơn giá].
      Ví dụ:
-     * "pháp | 100 | x 24" -> type: "Pháp", qty: 100, price: 2400 (hoặc 24)
-     * "Vịto | 300 | x 22" -> type: "Vitto", qty: 300, price: 2200 (hoặc 22)
-     * "Lạc | 100 | x 23" -> type: "Lạc Thần", qty: 100, price: 2300 (hoặc 23)
-     * "QV, | 100 | x 25" -> type: "Quốc Vương", qty: 100, price: 2500 (hoặc 25)
-     * "Trắng | 100 | x 13" -> type: "Trắng ủ", qty: 100, price: 1300 (hoặc 13)
-     * "hỷ s | 100 | x 18" -> type: "Hỷ Trứng", qty: 100, price: 1800 (hoặc 18)
-     * "ô do | 100 | x 20" -> type: "Xô Đỏ", qty: 100, price: 2000 (hoặc 20)
-     * "keo | 50 | x 18" -> type: "Keo", qty: 50, price: 1800 (hoặc 18)
-     * "Capu | 50 | x 22" -> type: "Capu", qty: 50, price: 2200 (hoặc 22)
-   - Cột hoặc phần viết sau dấu "x" là ĐƠN GIÁ (đơn vị trăm đồng, ví dụ: "x 24" -> 2.400đ, "x 22" -> 2.200đ, "x 23" -> 2.300đ, "x 25" -> 2.500đ, "x 13" -> 1.300đ, "x 18" -> 1.800đ, "x 20" -> 2.000đ).
-   - Hãy trích xuất đơn giá thực tế vào trường "price" (VNĐ).
-   - Lưu ý nét chữ số viết tay: số 0 có thể có vòng khuyên móc lên (loop) trông hơi giống số 6, nhưng số lượng hoa giao luôn là số tròn chục hoặc tròn trăm (ví dụ: 50, 100, 150, 200, 300, 400, 500, 800...). Hãy ưu tiên nhận diện thành 100, 300... thay vì 160, 360.
+     * "Kem 150 x 18" -> type: "Kem", qty: 150, price: 1800
+     * "HLan 100 x 25" -> type: "Vàng Hà Lan", qty: 100, price: 2500
+     * "Vito 100 x 26" -> type: "Vitto", qty: 100, price: 2600
+     * "Pháp 100 x 25" -> type: "Pháp", qty: 100, price: 2500
+     * "Lạc 250 x 26" -> type: "Lạc Thần", qty: 250, price: 2600
+     * "Trắng 200 x 16" -> type: "Trắng ủ", qty: 200, price: 1600
+     * "Ecu 300 x 32" -> type: "Ecuador", qty: 300, price: 3200
+     * "Ô hg 100 x 29" -> type: "Ô Hồng", qty: 100, price: 2900
+     * "Hỷ 100 x 19" -> type: "Hỷ Trứng", qty: 100, price: 1900
+   - Phần viết sau dấu "x" là ĐƠN GIÁ (đơn vị trăm đồng: "x 18" -> 1800, "x 25" -> 2500, "x 32" -> 3200).
+   - Lưu ý chữ viết tay: chữ số "1" đầu của "100", "150" đôi khi có nét hất lên trông hơi giống chữ A hoặc số 2, hãy quan sát kỹ nét thẳng đứng của số 1 (100, 150, 200, 250, 300...). Khi tên hoa viết lệch dòng hơi thấp xuống giữa 2 dòng số lượng, hãy ghép đúng theo thứ tự từng dòng từ trên xuống dưới.
 
-Chỉ trả về JSON thuần túy (mảng các object). Không bao quanh bởi markdown formatting.`;
+Chỉ trả về JSON thuần túy theo đúng cấu trúc trên. Không bao quanh bởi markdown formatting.`;
 
         const payload = {
             contents: [{
@@ -16522,18 +16555,39 @@ Chỉ trả về JSON thuần túy (mảng các object). Không bao quanh bởi 
             text = textPart.text.trim();
         }
 
-        // Clean any code block markers or extract JSON array
-        const jsonMatch = text.match(/\[\s*\{[\s\S]*\}\s*\]/);
-        let items;
-        if (jsonMatch) {
-            items = JSON.parse(jsonMatch[0]);
-        } else {
-            text = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
-            items = JSON.parse(text);
+        text = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+        let parsedJson;
+        try {
+            parsedJson = JSON.parse(text);
+        } catch (_) {
+            const objMatch = text.match(/\{[\s\S]*\}/);
+            const arrMatch = text.match(/\[\s*\{[\s\S]*\}\s*\]/);
+            if (objMatch) parsedJson = JSON.parse(objMatch[0]);
+            else if (arrMatch) parsedJson = JSON.parse(arrMatch[0]);
+            else throw new Error("Không đọc được cấu trúc JSON từ phản hồi AI.");
+        }
+
+        let items = [];
+        let headerBuyer = null;
+        let headerDateStr = null;
+
+        if (Array.isArray(parsedJson)) {
+            items = parsedJson;
+        } else if (parsedJson && typeof parsedJson === 'object') {
+            items = Array.isArray(parsedJson.items) ? parsedJson.items : [];
+            headerBuyer = parsedJson.buyer || null;
+            headerDateStr = parsedJson.date || null;
         }
 
         if (!Array.isArray(items)) {
             throw new Error("Dữ liệu AI trả về không phải là một danh sách hợp lệ.");
+        }
+
+        // Tự động điền tên khách hàng nếu AI đọc được từ đầu trang và ô Khách Hàng đang trống
+        if (headerBuyer && typeof headerBuyer === 'string' && headerBuyer.trim() && modalImportBuyer) {
+            if (!modalImportBuyer.value.trim()) {
+                modalImportBuyer.value = headerBuyer.trim();
+            }
         }
 
         const getFallbackDate = () => {
@@ -16546,22 +16600,25 @@ Chỉ trả về JSON thuần túy (mảng các object). Không bao quanh bởi 
             return new Date();
         };
 
-        let detectedDate = null;
+        const parseAiDateString = (dStr) => {
+            if (!dStr || typeof dStr !== 'string' || !dStr.trim()) return null;
+            const dateParts = dStr.trim().split('-');
+            if (dateParts.length >= 3) {
+                let yr = parseInt(dateParts[0]) || currentYear;
+                // Nếu ảnh chỉ ghi ngày/tháng (không ghi năm), một số model mặc định năm cũ (2023/2024) -> chuẩn hóa về currentYear
+                if (yr < currentYear - 1) yr = currentYear;
+                const mo = parseInt(dateParts[1]) || 1;
+                const dy = parseInt(dateParts[2]) || 1;
+                return new Date(yr, mo - 1, dy);
+            }
+            return null;
+        };
+
+        let detectedDate = parseAiDateString(headerDateStr);
         const mappedRows = items.map(item => {
-            let parsedDate;
-            if (item.date && typeof item.date === 'string' && item.date.trim() !== '') {
-                const dateParts = item.date.split('-');
-                if (dateParts.length >= 3) {
-                    const yr = parseInt(dateParts[0]) || new Date().getFullYear();
-                    const mo = parseInt(dateParts[1]) || 1;
-                    const dy = parseInt(dateParts[2]) || 1;
-                    parsedDate = new Date(yr, mo - 1, dy);
-                    if (!detectedDate) detectedDate = parsedDate;
-                } else {
-                    parsedDate = getFallbackDate();
-                }
-            } else {
-                parsedDate = getFallbackDate();
+            let parsedDate = parseAiDateString(item.date) || detectedDate || getFallbackDate();
+            if (!detectedDate && item.date) {
+                detectedDate = parseAiDateString(item.date);
             }
 
             const qtyVal = parseFloat(item.qty) || 0;

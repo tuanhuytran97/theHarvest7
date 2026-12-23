@@ -46,24 +46,24 @@ async function callGeminiAPI(payload, overrideApiKey) {
     }
 
     const modelsToTry = [
-        "gemini-3.8-flash",
-        "gemini-3.6-flash",
-        "gemini-3.5-flash",
+        "gemini-4-hydrogen",
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
+        "gemini-4-helium",
         "gemini-2.5-flash",
-        "gemini-2.5-flash-lite",
         "gemini-3-flash-preview",
-        "gemini-flash-latest",
-        "gemini-3.7-flash",
-        "gemini-2.5-pro"
+        "gemini-3.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-flash-latest"
     ];
     let lastError = null;
 
     for (const model of modelsToTry) {
         const url = \`https://generativelanguage.googleapis.com/v1beta/models/\${model}:generateContent?key=\${apiKey}\`;
         
-        // Fast timeout (5s) for heavy/preview models (3.8, 3.7) to never freeze the UI,
-        // generous timeout (15s) for production workhorse models
-        const timeoutMs = (model === "gemini-3.8-flash" || model === "gemini-3.7-flash") ? 5000 : 15000;
+        // Fast timeout (4s) for frontier/preview models if busy, generous (15s) for fast workhorse models
+        const isFastFailModel = model === "gemini-4-hydrogen" || model === "gemini-3.5-flash";
+        const timeoutMs = isFastFailModel ? 4000 : 15000;
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), timeoutMs);
 
