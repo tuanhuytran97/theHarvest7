@@ -6360,9 +6360,9 @@ document.addEventListener("DOMContentLoaded", () => {
         const yearlyMonthlyData = Array.from({ length: 12 }, () => ({ qty: 0, revenue: 0, expense: 0 }));
         const dailyData = [];
         const quarterData = [
-            { qty: 0, revFarm: 0, revVua: 0, expense: 0 },
-            { qty: 0, revFarm: 0, revVua: 0, expense: 0 },
-            { qty: 0, revFarm: 0, revVua: 0, expense: 0 }
+            { qty: 0, revFarm: 0, revVua: 0, revCompany: 0, expense: 0 },
+            { qty: 0, revFarm: 0, revVua: 0, revCompany: 0, expense: 0 },
+            { qty: 0, revFarm: 0, revVua: 0, revCompany: 0, expense: 0 }
         ];
 
         farmData.forEach(row => {
@@ -6464,13 +6464,22 @@ document.addEventListener("DOMContentLoaded", () => {
                 } else if (isMonthlyRange) {
                     const daysInMonth = new Date(selectedYear, selectedMonth, 0).getDate();
                     if (dailyData.length === 0) {
-                        for (let i = 0; i < daysInMonth; i++) dailyData.push({ qty: 0, revFarm: 0, revVua: 0, expense: 0 });
+                        for (let i = 0; i < daysInMonth; i++) dailyData.push({ qty: 0, revFarm: 0, revVua: 0, revCompany: 0, expense: 0 });
                     }
                     const dayIdx = d.getDate() - 1;
                     if (dayIdx >= 0 && dayIdx < dailyData.length) {
                         dailyData[dayIdx].qty += q;
-                        dailyData[dayIdx].revFarm += dtBong;
-                        if (isVua) dailyData[dayIdx].revVua += dtKhac;
+                        if (reportType === "Company") {
+                            if (isCompany) dailyData[dayIdx].revCompany += dtKhac;
+                        } else if (reportType === "Vựa") {
+                            if (isVua) dailyData[dayIdx].revVua += dtKhac;
+                        } else if (reportType === "Farm") {
+                            dailyData[dayIdx].revFarm += dtBong + (isFarm ? dtKhac : 0);
+                        } else {
+                            dailyData[dayIdx].revFarm += dtBong + (isFarm ? dtKhac : 0);
+                            if (isVua) dailyData[dayIdx].revVua += dtKhac;
+                            if (isCompany) dailyData[dayIdx].revCompany += dtKhac;
+                        }
                         dailyData[dayIdx].expense += exp;
                     }
                 } else if (isQuarterRange) {
@@ -6483,8 +6492,17 @@ document.addEventListener("DOMContentLoaded", () => {
                     const monthIdxInQuarter = d.getMonth() - quarterStartMonthObj;
                     if (monthIdxInQuarter >= 0 && monthIdxInQuarter < 3) {
                         quarterData[monthIdxInQuarter].qty += q;
-                        quarterData[monthIdxInQuarter].revFarm += dtBong;
-                        if (isVua) quarterData[monthIdxInQuarter].revVua += dtKhac;
+                        if (reportType === "Company") {
+                            if (isCompany) quarterData[monthIdxInQuarter].revCompany += dtKhac;
+                        } else if (reportType === "Vựa") {
+                            if (isVua) quarterData[monthIdxInQuarter].revVua += dtKhac;
+                        } else if (reportType === "Farm") {
+                            quarterData[monthIdxInQuarter].revFarm += dtBong + (isFarm ? dtKhac : 0);
+                        } else {
+                            quarterData[monthIdxInQuarter].revFarm += dtBong + (isFarm ? dtKhac : 0);
+                            if (isVua) quarterData[monthIdxInQuarter].revVua += dtKhac;
+                            if (isCompany) quarterData[monthIdxInQuarter].revCompany += dtKhac;
+                        }
                         quarterData[monthIdxInQuarter].expense += exp;
                     }
                 }
@@ -6747,12 +6765,14 @@ document.addEventListener("DOMContentLoaded", () => {
                 return months;
             }
 
-            // Calculate expected salary for the current period
+            // Calculate expected salary for the current period (only applies to Farm / Chung, not Company / Vựa)
             let expectedSalary = 0;
-            const monthsInPeriod = getMonthsInPeriod(selectedYear, selectedMonth, rangeVal);
-            monthsInPeriod.forEach(m => {
-                expectedSalary += getExpectedSalaryForMonth(m.year, m.month);
-            });
+            if (reportType === "Chung" || reportType === "Farm") {
+                const monthsInPeriod = getMonthsInPeriod(selectedYear, selectedMonth, rangeVal);
+                monthsInPeriod.forEach(m => {
+                    expectedSalary += getExpectedSalaryForMonth(m.year, m.month);
+                });
+            }
 
             // --- Smart Projection Logic ---
             // Base: Linear run-rate (always reliable: current_pace * full_period)
@@ -7084,7 +7104,7 @@ document.addEventListener("DOMContentLoaded", () => {
         } else if (isMonthlyRange) {
             const filteredDays = [];
             dailyData.forEach((d, i) => {
-                if (d.qty > 0 || d.revFarm > 0 || d.revVua > 0 || d.expense > 0) {
+                if (d.qty > 0 || d.revFarm > 0 || d.revVua > 0 || (d.revCompany || 0) > 0 || d.expense > 0) {
                     filteredDays.push({ label: `${i + 1}`, data: d });
                 }
             });
@@ -12474,12 +12494,16 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function renderMonthlyCombinedChart(labels, data, month, year) {
-        const revFarmData = data.map(d => d.revFarm);
-        const revVuaData = data.map(d => d.revVua);
-        const expData = data.map(d => d.expense);
-        const qtyData = data.map(d => d.qty);
-        const avgPriceData = data.map(d => d.qty > 0 ? Math.round(d.revFarm / d.qty) : null);
-        const hasPriceData = avgPriceData.some(v => v !== null && v > 0);
+        const currentFilter = (document.getElementById('report-filter') || {}).value || 'Chung';
+        const revFarmData = data.map(d => d.revFarm || 0);
+        const revVuaData = data.map(d => d.revVua || 0);
+        const revCompanyData = data.map(d => d.revCompany || 0);
+        const expData = data.map(d => d.expense || 0);
+        const qtyData = data.map(d => d.qty || 0);
+        const avgPriceData = data.map(d => d.qty > 0 ? Math.round((d.revFarm || 0) / d.qty) : null);
+        const hasPriceData = (currentFilter === 'Chung' || currentFilter === 'Farm') && avgPriceData.some(v => v !== null && v > 0);
+        const showQtyAxis = (currentFilter === 'Chung' || currentFilter === 'Farm');
+        const hasCompanyData = currentFilter === 'Company' || revCompanyData.some(v => v > 0);
 
         const canvas = document.getElementById('monthlyCombinedChart');
         const container = document.getElementById('MONTHLY_CHART_FIX_CONTAINER');
@@ -12496,41 +12520,97 @@ document.addEventListener("DOMContentLoaded", () => {
 
         if (monthlyCombinedChartInstance) monthlyCombinedChartInstance.destroy();
 
+        const datasets = [];
+        if (currentFilter === 'Company') {
+            datasets.push({
+                type: 'bar', label: 'Doanh Thu Company', data: revCompanyData,
+                backgroundColor: '#8b5cf6', yAxisID: 'y',
+                stack: 'revenue', barPercentage: 0.9, categoryPercentage: 0.8
+            });
+            datasets.push({
+                type: 'bar', label: 'Chi Phí (Expensed)', data: expData,
+                backgroundColor: '#ef4444', yAxisID: 'y',
+                stack: 'expense', barPercentage: 0.9, categoryPercentage: 0.8
+            });
+        } else if (currentFilter === 'Vựa') {
+            datasets.push({
+                type: 'bar', label: 'Doanh Thu Vựa', data: revVuaData,
+                backgroundColor: '#3b82f6', yAxisID: 'y',
+                stack: 'revenue', barPercentage: 0.9, categoryPercentage: 0.8
+            });
+            datasets.push({
+                type: 'bar', label: 'Chi Phí Vựa', data: expData,
+                backgroundColor: '#ef4444', yAxisID: 'y',
+                stack: 'expense', barPercentage: 0.9, categoryPercentage: 0.8
+            });
+        } else if (currentFilter === 'Farm') {
+            datasets.push({
+                type: 'bar', label: 'Doanh Thu Farm', data: revFarmData,
+                backgroundColor: '#38bdf8', yAxisID: 'y',
+                stack: 'revenue', barPercentage: 0.9, categoryPercentage: 0.8
+            });
+            datasets.push({
+                type: 'bar', label: 'Chi Phí Farm', data: expData,
+                backgroundColor: '#ef4444', yAxisID: 'y',
+                stack: 'expense', barPercentage: 0.9, categoryPercentage: 0.8
+            });
+        } else {
+            datasets.push({
+                type: 'bar', label: 'Doanh Thu Farm', data: revFarmData,
+                backgroundColor: '#38bdf8', yAxisID: 'y',
+                stack: 'revenue', barPercentage: 0.9, categoryPercentage: 0.8
+            });
+            datasets.push({
+                type: 'bar', label: 'Doanh Thu Vựa', data: revVuaData,
+                backgroundColor: '#3b82f6', yAxisID: 'y',
+                stack: 'revenue', barPercentage: 0.9, categoryPercentage: 0.8
+            });
+            if (hasCompanyData) {
+                datasets.push({
+                    type: 'bar', label: 'Doanh Thu Company', data: revCompanyData,
+                    backgroundColor: '#8b5cf6', yAxisID: 'y',
+                    stack: 'revenue', barPercentage: 0.9, categoryPercentage: 0.8
+                });
+            }
+            datasets.push({
+                type: 'bar', label: 'Chi Phí', data: expData,
+                backgroundColor: '#ef4444', yAxisID: 'y',
+                stack: 'expense', barPercentage: 0.9, categoryPercentage: 0.8
+            });
+        }
+
+        if (showQtyAxis) {
+            datasets.push({
+                type: 'line', label: 'Sản Lượng (Bông)', data: qtyData,
+                borderColor: 'rgb(249, 115, 22)', backgroundColor: 'rgba(249, 115, 22, 0.1)',
+                borderWidth: 5, tension: 0.4, pointRadius: 4, pointBackgroundColor: '#fff',
+                pointBorderColor: 'rgb(249, 115, 22)', yAxisID: 'y1'
+            });
+        }
+
+        if (hasPriceData) {
+            datasets.push({
+                type: 'line', label: 'Giá TB (Bông)', data: avgPriceData,
+                borderColor: 'rgb(16, 185, 129)', backgroundColor: 'rgba(16, 185, 129, 0.1)',
+                borderWidth: 4, tension: 0.4, pointRadius: 4, pointBackgroundColor: '#fff',
+                pointBorderColor: 'rgb(16, 185, 129)', yAxisID: 'y2',
+                spanGaps: true,
+                hidden: true
+            });
+        }
+
+        const filterTitleSuffix = currentFilter === 'Company'
+            ? ' (CÔNG TY)'
+            : (currentFilter === 'Vựa' ? ' (VỰA)' : (currentFilter === 'Farm' ? ' (FARM)' : ''));
+        const periodTitleText = month
+            ? `BIỂU ĐỒ DOANH THU${showQtyAxis ? ' & SẢN LƯỢNG' : ' & CHI PHÍ'}${filterTitleSuffix} - THÁNG ${month}/${year}`
+            : `BIỂU ĐỒ DOANH THU${showQtyAxis ? ' & SẢN LƯỢNG' : ' & CHI PHÍ'}${filterTitleSuffix} - NĂM ${year}`;
+
         monthlyCombinedChartInstance = new Chart(ctx, {
             type: 'bar',
             data: {
                 labels: labels,
-                datasets: [
-                    {
-                        type: 'bar', label: 'Doanh Thu Farm', data: revFarmData,
-                        backgroundColor: '#38bdf8', yAxisID: 'y',
-                        stack: 'revenue', barPercentage: 0.9, categoryPercentage: 0.8
-                    },
-                    {
-                        type: 'bar', label: 'Doanh Thu Vựa', data: revVuaData,
-                        backgroundColor: '#3b82f6', yAxisID: 'y',
-                        stack: 'revenue', barPercentage: 0.9, categoryPercentage: 0.8
-                    },
-                    {
-                        type: 'bar', label: 'Chi Phí', data: expData,
-                        backgroundColor: '#ef4444', yAxisID: 'y',
-                        stack: 'expense', barPercentage: 0.9, categoryPercentage: 0.8
-                    },
-                    {
-                        type: 'line', label: 'Sản Lượng (Bông)', data: qtyData,
-                        borderColor: 'rgb(249, 115, 22)', backgroundColor: 'rgba(249, 115, 22, 0.1)',
-                        borderWidth: 5, tension: 0.4, pointRadius: 4, pointBackgroundColor: '#fff',
-                        pointBorderColor: 'rgb(249, 115, 22)', yAxisID: 'y1'
-                    },
-                    ...(hasPriceData ? [{
-                        type: 'line', label: 'Giá TB (Bông)', data: avgPriceData,
-                        borderColor: 'rgb(16, 185, 129)', backgroundColor: 'rgba(16, 185, 129, 0.1)',
-                        borderWidth: 4, tension: 0.4, pointRadius: 4, pointBackgroundColor: '#fff',
-                        pointBorderColor: 'rgb(16, 185, 129)', yAxisID: 'y2',
-                        spanGaps: true,
-                        hidden: true
-                    }] : [])
-                ]
+                datasets: datasets
             },
             options: {
                 responsive: true, maintainAspectRatio: false,
@@ -12569,7 +12649,7 @@ document.addEventListener("DOMContentLoaded", () => {
                         }
                     },
                     y1: {
-                        type: 'linear', display: true, position: 'right',
+                        type: 'linear', display: showQtyAxis, position: 'right',
                         grid: { drawOnChartArea: false },
                         grace: '20%',
                         title: {
@@ -12660,7 +12740,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     },
                     title: {
                         display: true,
-                        text: `BIỂU ĐỒ DOANH THU & SẢN LƯỢNG - THÁNG ${month}/${year}`,
+                        text: periodTitleText,
                         font: { size: 18, weight: 'bold' },
                         padding: { top: 5, bottom: 10 },
                         color: '#000'
@@ -12796,9 +12876,27 @@ document.addEventListener("DOMContentLoaded", () => {
         if (filter !== "Chung" && filtered.length > 0) {
             filtered = filtered.filter(item => {
                 const type = (item["Loại DT"] || "").trim().toLowerCase();
-                if (filter === "Farm") return type === "farm" || type === "";
-                if (filter === "Vựa") return type === "vựa" || type === "vua";
-                if (filter === "Company") return type === "company" || type === "hđkd";
+                const loaiCP = (item["Loại CP"] || "").trim();
+                const isExpCompany = loaiCP === "Expensed";
+                const isExpVua = loaiCP === "Vật Tư KD" || loaiCP === "Vận Chuyển" || loaiCP === "Mua Bông";
+                const isExpFarm = !isExpCompany && !isExpVua;
+                const hasExp = (parseFloat(item["Chi Phí"]) || 0) > 0;
+
+                if (filter === "Farm") {
+                    const matchRev = (type === "farm" || type === "") && ((parseFloat(item["Doanh Thu Bông"]) || 0) + (parseFloat(item["Doanh Thu Khác"]) || 0) > 0);
+                    const matchExp = hasExp && isExpFarm;
+                    return matchRev || matchExp;
+                }
+                if (filter === "Vựa") {
+                    const matchRev = (type.includes("vựa") || type.includes("vua")) && (parseFloat(item["Doanh Thu Khác"]) || 0) > 0;
+                    const matchExp = hasExp && isExpVua;
+                    return matchRev || matchExp;
+                }
+                if (filter === "Company") {
+                    const matchRev = (type === "company" || type.includes("company") || type.includes("hđkd")) && ((parseFloat(item["Doanh Thu Khác"]) || 0) + (parseFloat(item["Doanh Thu Bông"]) || 0) > 0);
+                    const matchExp = hasExp && isExpCompany;
+                    return matchRev || matchExp;
+                }
                 return true;
             });
         }
@@ -12877,16 +12975,38 @@ document.addEventListener("DOMContentLoaded", () => {
             }
         }
 
+        // 3b. If hovering over Doanh Thu Company, show Company details
+        if (hoveredLabels.some(l => l && l.includes("Company"))) {
+            const cmpItems = filtered.filter(r => {
+                const type = (r["Loại DT"] || "").trim().toLowerCase();
+                return (type === "company" || type.includes("company") || type.includes("hđkd")) && ((parseFloat(r["Doanh Thu Khác"]) || 0) + (parseFloat(r["Doanh Thu Bông"]) || 0) > 0);
+            });
+            if (cmpItems.length > 0) {
+                let lines = ["", "────── 🏢 CHI TIẾT COMPANY ──────"];
+                cmpItems.forEach(r => {
+                    const amt = (parseFloat(r["Doanh Thu Khác"]) || 0) + (parseFloat(r["Doanh Thu Bông"]) || 0);
+                    const note = (r["Ghi Chú"] || r["Người Mua"] || "Doanh thu Công ty").trim();
+                    lines.push(` ▸ ${note}: ${formatCurrency(amt).replace('₫', '').trim()}`);
+                });
+                if (lines.length > 2) return lines;
+            }
+        }
+
         // 4. Default: General Summary (for total or point)
         const farmRev = filtered.filter(r => (r["Loại DT"] || "").trim() === "" || (r["Loại DT"] || "").toLowerCase() === "farm")
-            .reduce((sum, r) => sum + (r["Doanh Thu Bông"] || 0), 0);
+            .reduce((sum, r) => sum + (parseFloat(r["Doanh Thu Bông"]) || 0), 0);
         const vuaRev = filtered.filter(r => (r["Loại DT"] || "").toLowerCase().trim() === "vựa" || (r["Loại DT"] || "").toLowerCase().trim() === "vua")
-            .reduce((sum, r) => sum + (r["Doanh Thu Khác"] || 0), 0);
-        const expTotal = filtered.reduce((sum, r) => sum + (r["Chi Phí"] || 0), 0);
+            .reduce((sum, r) => sum + (parseFloat(r["Doanh Thu Khác"]) || 0), 0);
+        const cmpRev = filtered.filter(r => {
+            const t = (r["Loại DT"] || "").toLowerCase().trim();
+            return t === "company" || t.includes("company") || t.includes("hđkd");
+        }).reduce((sum, r) => sum + (parseFloat(r["Doanh Thu Khác"]) || 0) + (parseFloat(r["Doanh Thu Bông"]) || 0), 0);
+        const expTotal = filtered.reduce((sum, r) => sum + (parseFloat(r["Chi Phí"]) || 0), 0);
 
         let sumLines = [];
         if (farmRev > 0) sumLines.push(`🚜 Farm: ${formatCurrency(farmRev).replace('₫', '').trim()}`);
         if (vuaRev > 0) sumLines.push(`🏘️ Vựa: ${formatCurrency(vuaRev).replace('₫', '').trim()}`);
+        if (cmpRev > 0) sumLines.push(`🏢 Company: ${formatCurrency(cmpRev).replace('₫', '').trim()}`);
         if (expTotal > 0) sumLines.push(`💸 Chi phí: ${formatCurrency(expTotal).replace('₫', '').trim()}`);
 
         const buyers = [...new Set(filtered.map(r => r["Người Mua"]).filter(b => b))];
