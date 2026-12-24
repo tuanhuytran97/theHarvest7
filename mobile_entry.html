@@ -4126,6 +4126,7 @@ function renderReport() {
     // Categorize
     const farmRows = [];
     const vuaRows = [];
+    const companyRows = [];
     const expenseRows = [];
 
     const isDebtPaymentRow = (r) => {
@@ -4137,15 +4138,17 @@ function renderReport() {
         const flower = String(r['Phân Loại Bông'] || '').trim();
         const note = String(r['Ghi Chú'] || '').toLowerCase();
         if (q <= 0 && dt <= 0 && pt <= 0 && cp <= 0 && daThu > 0 && (!flower || flower === '—')) return true;
-        if ((note.includes('thanh toán') || note.includes('gạch nợ') || note.includes('thu nợ') || note.includes('thu tiền') || note.includes('chốt thanh toán')) && q <= 0 && dt <= 0 && pt <= 0) return true;
+        if ((note.includes('thanh toán') || note.includes('gạch nợ') || note.includes('thu nợ') || note.includes('thu tiền') || note.includes('chốt thanh toán') || note.includes('trừ nợ') || note.includes('cấn trừ')) && q <= 0 && dt <= 0 && pt <= 0) return true;
         return false;
     };
 
     dayData.forEach(r => {
         const loaiDT = String(r['Loại DT'] || '').trim().toLowerCase();
         const isVua = loaiDT.includes('vựa') || loaiDT.includes('vua');
+        const isCompany = loaiDT === 'company' || loaiDT.includes('company') || loaiDT.includes('hđkd');
         const sl = parseSheetNum(r['Số lượng']);
         const dtBong = parseSheetNum(r['Doanh Thu Bông']);
+        const dtKhac = parseSheetNum(r['Doanh Thu Khác']);
         const pt = parseSheetNum(r['Tiền Phải Thu']);
         const cp = parseSheetNum(r['Chi Phí']);
         const daThu = parseSheetNum(r['Đã Thu']);
@@ -4157,7 +4160,11 @@ function renderReport() {
             if (!isPayment && (sl > 0 || dtBong > 0 || pt > 0 || cp > 0 || (flower && flower !== '—'))) {
                 vuaRows.push(r);
             }
-        } else if (!isPayment && (sl > 0 || dtBong > 0 || (daThu > 0 && cp === 0))) {
+        } else if (isCompany) {
+            if (!isPayment && (dtBong + dtKhac > 0)) {
+                companyRows.push(r);
+            }
+        } else if (!isPayment && (sl > 0 || dtBong > 0 || dtKhac > 0 || (daThu > 0 && cp === 0))) {
             farmRows.push(r);
         }
 
@@ -4171,10 +4178,13 @@ function renderReport() {
     let totalQty = 0, totalRevenue = 0, totalExpense = 0;
     let farmQty = 0, farmRevenue = 0, farmExpense = 0;
     let vuaQty = 0, vuaRevenue = 0, vuaExpense = 0;
+    let companyRevenue = 0, companyExpense = 0;
 
     dayData.forEach(r => {
         const loaiDT = String(r['Loại DT'] || '').trim().toLowerCase();
         const isVua = loaiDT.includes('vựa') || loaiDT.includes('vua');
+        const isCompany = loaiDT === 'company' || loaiDT.includes('company') || loaiDT.includes('hđkd');
+        const loaiCP = String(r['Loại CP'] || '').trim().toLowerCase();
         const q = parseSheetNum(r['Số lượng']);
         const dtBong = parseSheetNum(r['Doanh Thu Bông']);
         const dtKhac = parseSheetNum(r['Doanh Thu Khác']);
@@ -4188,6 +4198,10 @@ function renderReport() {
             vuaQty += q;
             vuaRevenue += (dtBong + dtKhac);
             vuaExpense += cp;
+        } else if (isCompany || loaiCP === 'expensed') {
+            if (isCompany) companyRevenue += (dtBong + dtKhac);
+            if (loaiCP === 'expensed') companyExpense += cp;
+            else farmExpense += cp;
         } else {
             farmQty += q;
             farmRevenue += (dtBong + dtKhac);
@@ -4198,7 +4212,7 @@ function renderReport() {
     // Display numbers according to currentReportFilter ('all', 'farm', 'vua')
     let dispQty = totalQty, dispRevenue = totalRevenue, dispExpense = totalExpense;
     let subQtyText = `Farm: ${fmtNum(farmQty)} · Vựa: ${fmtNum(vuaQty)}`;
-    let subRevText = `Farm: ${shortMoney(farmRevenue)} · Vựa: ${shortMoney(vuaRevenue)}`;
+    let subRevText = `Farm: ${shortMoney(farmRevenue)} · Vựa: ${shortMoney(vuaRevenue)}${companyRevenue > 0 ? ' · Company: ' + shortMoney(companyRevenue) : ''}`;
     let subExpText = vuaExpense > 0 ? `Vựa: ${shortMoney(vuaExpense)}${farmExpense > 0 ? ' · Farm: ' + shortMoney(farmExpense) : ''}` : (farmExpense > 0 ? `Farm: ${shortMoney(farmExpense)}` : 'Không có chi phí');
 
     if (currentReportFilter === 'farm') {
@@ -4264,12 +4278,58 @@ function renderReport() {
     if (vuaSec) vuaSec.style.display = (currentReportFilter === 'farm') ? 'none' : 'block';
     if (expSec) expSec.style.display = 'block';
 
-    // Render farm rows grouped by buyer matching Image 2
+    // Render farm rows grouped by buyer matching Image 2 (+ Company frame if present when viewing 'all')
     const farmList = document.getElementById('farm-tx-list');
-    if (farmRows.length === 0) {
+    let companyMobileHtml = '';
+    if (companyRows.length > 0 && currentReportFilter === 'all') {
+        const cmpCards = companyRows.map(r => {
+            const rev = parseSheetNum(r['Doanh Thu Bông']) + parseSheetNum(r['Doanh Thu Khác']);
+            const titleLabel = (r['Người Mua'] || r['Phân Loại Bông'] || 'Doanh thu Công ty').trim();
+            const note = (r['Ghi Chú'] || 'Nguồn thu Company').trim();
+            const isDone = (r['Status'] || '').trim().toLowerCase() === 'xong';
+            return `
+                <div style="border-radius:14px; overflow:hidden; border:1.5px solid rgba(124,58,237,0.22); background:#ffffff; padding:10px 12px; display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                    <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+                        <span style="width:28px; height:28px; border-radius:8px; background:rgba(124,58,237,0.15); color:#7c3aed; display:flex; align-items:center; justify-content:center; font-size:0.78rem; flex-shrink:0;">
+                            <i class="fa-solid fa-building"></i>
+                        </span>
+                        <div style="min-width:0;">
+                            <div style="font-weight:800; font-size:0.9rem; color:#1e293b; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                                <span>${escapeAttr(titleLabel)}</span>
+                                <span style="font-size:0.65rem; background:#ede9fe; color:#6d28d9; padding:1px 6px; border-radius:5px; font-weight:800;">COMPANY</span>
+                            </div>
+                            <div style="font-size:0.75rem; color:#64748b; font-weight:600;">${escapeAttr(note)}</div>
+                        </div>
+                    </div>
+                    <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+                        ${isDone ? `<span style="font-size:11px; background:#d1fae5; color:#059669; border-radius:4px; padding:1px 6px; font-weight:700;">✓ Xong</span>` : ''}
+                        <span style="font-weight:900; font-size:0.96rem; color:#7c3aed; white-space:nowrap;">${fmtMoney(rev)}</span>
+                    </div>
+                </div>`;
+        }).join('');
+
+        companyMobileHtml = `
+            <div class="rev-frame company-frame" style="background:#ffffff; border-radius:18px; border:1.5px solid rgba(124,58,237,0.25); box-shadow:0 4px 16px rgba(0,0,0,0.03); overflow:hidden; margin-bottom:14px;">
+                <div class="rev-frame-header company" style="display:flex; justify-content:space-between; align-items:center; padding:12px 16px; background:linear-gradient(135deg, rgba(124,58,237,0.1) 0%, rgba(168,85,247,0.04) 100%); border-bottom:1.5px solid rgba(124,58,237,0.18);">
+                    <div class="rev-frame-title" style="display:flex; align-items:center; gap:10px;">
+                        <span style="width:36px; height:36px; border-radius:10px; display:flex; align-items:center; justify-content:center; font-size:1.15rem; background:#f5f3ff; border:1px solid #ddd6fe; box-shadow:0 2px 6px rgba(0,0,0,0.05);">🏢</span>
+                        <div>
+                            <div style="font-size:0.92rem; font-weight:800; color:#1e293b; letter-spacing:0.5px; text-transform:uppercase;">DOANH THU COMPANY</div>
+                            <div style="font-size:0.75rem; color:#64748b; font-weight:600;">${companyRows.length} khoản thu</div>
+                        </div>
+                    </div>
+                    <div style="font-size:1.15rem; font-weight:900; color:#7c3aed; white-space:nowrap; border-bottom:2px solid #7c3aed; padding-bottom:1px;">${fmtMoney(companyRevenue)}</div>
+                </div>
+                <div style="padding:12px; display:flex; flex-direction:column; gap:10px;">
+                    ${cmpCards}
+                </div>
+            </div>`;
+    }
+
+    if (farmRows.length === 0 && !companyMobileHtml) {
         farmList.innerHTML = `<div class="empty-state"><div class="empty-icon">🌱</div><div class="empty-title">Không có đơn Farm ngày này</div><div class="empty-text">Chọn ngày khác hoặc nhập đơn ở tab Farm</div></div>`;
     } else {
-        farmList.innerHTML = renderFarmGroupedContainer(farmGroups, farmRevenue);
+        farmList.innerHTML = (farmRows.length > 0 ? renderFarmGroupedContainer(farmGroups, farmRevenue) : '') + companyMobileHtml;
     }
 
     // Render vua groups

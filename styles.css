@@ -7426,6 +7426,11 @@ tr.swiping td:first-child::before {
   background: linear-gradient(180deg, rgba(14, 165, 233, 0.02) 0%, #ffffff 80px);
 }
 
+.rev-frame.company-frame {
+  border-color: rgba(124, 58, 237, 0.25);
+  background: linear-gradient(180deg, rgba(124, 58, 237, 0.03) 0%, #ffffff 80px);
+}
+
 .rev-frame-header {
   display: flex;
   justify-content: space-between;
@@ -7442,6 +7447,11 @@ tr.swiping td:first-child::before {
 .rev-frame-header.farm {
   background: linear-gradient(135deg, rgba(14, 165, 233, 0.08) 0%, rgba(56, 189, 248, 0.04) 100%);
   border-bottom-color: rgba(14, 165, 233, 0.15);
+}
+
+.rev-frame-header.company {
+  background: linear-gradient(135deg, rgba(124, 58, 237, 0.1) 0%, rgba(168, 85, 247, 0.04) 100%);
+  border-bottom-color: rgba(124, 58, 237, 0.18);
 }
 
 .rev-frame-title {
@@ -7471,6 +7481,11 @@ tr.swiping td:first-child::before {
   border: 1px solid #bae6fd;
 }
 
+.rev-frame-icon.company {
+  background: #f5f3ff;
+  border: 1px solid #ddd6fe;
+}
+
 .rev-frame-name {
   font-size: 0.92rem;
   font-weight: 800;
@@ -7497,6 +7512,10 @@ tr.swiping td:first-child::before {
 
 .rev-frame-total.farm {
   color: #0284c7;
+}
+
+.rev-frame-total.company {
+  color: #7c3aed;
 }
 
 .rev-frame-body {
