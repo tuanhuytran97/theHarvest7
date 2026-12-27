@@ -3243,7 +3243,7 @@
                     </div>
 
                     <!-- Tab Switcher: Danh sách Phải Thu / Audit Lịch Sử Đã Thu -->
-                    <div id="debt-subtabs" style="display: flex; gap: 10px; margin-bottom: 1.25rem; flex-wrap: wrap;">
+                    <div id="debt-subtabs" style="display: flex; gap: 10px; margin-bottom: 1.25rem; flex-wrap: wrap; align-items: center;">
                         <button type="button" id="btn-debt-tab-list" onclick="switchDebtSubTab('list')"
                             style="padding: 10px 20px; border-radius: 14px; border: 1.5px solid #4f46e5; background: #4f46e5; color: white; font-weight: 800; font-size: 0.9rem; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; box-shadow: 0 4px 12px rgba(79,70,229,0.22); transition: all 0.2s;">
                             <i class="fa-solid fa-list-check"></i> Danh Sách Phải Thu
@@ -3252,6 +3252,13 @@
                             style="padding: 10px 20px; border-radius: 14px; border: 1.5px solid #cbd5e1; background: white; color: #475569; font-weight: 700; font-size: 0.9rem; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; transition: all 0.2s;">
                             <i class="fa-solid fa-clock-rotate-left"></i> Audit Lịch Sử Đã Thu
                         </button>
+                        <button type="button" id="btn-open-bulk-debt-export" onclick="openBulkDebtExportModal('all')"
+                            style="margin-left: auto; padding: 10px 20px; border-radius: 14px; border: none; background: linear-gradient(135deg, #e11d48 0%, #be123c 100%); color: white; font-weight: 800; font-size: 0.9rem; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; box-shadow: 0 4px 14px rgba(225, 29, 72, 0.28); transition: all 0.2s;"
+                            onmouseover="this.style.transform='translateY(-1px)'; this.style.boxShadow='0 6px 18px rgba(225, 29, 72, 0.36)';"
+                            onmouseout="this.style.transform='translateY(0)'; this.style.boxShadow='0 4px 14px rgba(225, 29, 72, 0.28)';"
+                            title="Tổng hợp và xuất toàn bộ hóa đơn nợ đưa kế toán đi thu">
+                            <i class="fa-solid fa-file-invoice-dollar"></i> Xuất Hóa Đơn Nợ (Gửi Kế Toán)
+                        </button>
                     </div>
 
                     <div id="debt-master-view" class="focus-grid" style="display: grid; gap: 1.5rem; width: 100%;">
@@ -3259,10 +3266,19 @@
                         <div class="glass-card focus-column"
                             style="background: white; border-radius: 20px; padding: 1.5rem; border: 1px solid var(--border-color);">
                             <div class="focus-header"
-                                style="font-weight: 800; font-size: 1.1rem; color: #16a34a; border-left: 5px solid #16a34a; padding-left: 15px; margin-bottom: 1.5rem; display: flex; align-items: center; justify-content: space-between;">
+                                style="font-weight: 800; font-size: 1.1rem; color: #16a34a; border-left: 5px solid #16a34a; padding-left: 15px; margin-bottom: 1.5rem; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
                                 <span><i class="fa-solid fa-leaf"></i> PHẢI THU FARM</span>
-                                <span id="farm-total-debt" class="badge"
-                                    style="background: #16a34a; color: white; font-size: 1.05rem; font-weight: 800; padding: 6px 14px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 2px 4px rgba(22,163,74,0.2);">0₫</span>
+                                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                                    <button type="button" onclick="openBulkDebtExportModal('farm')"
+                                        style="background: #f0fdf4; color: #15803d; border: 1.5px solid #86efac; padding: 5px 12px; border-radius: 999px; font-size: 0.78rem; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; transition: all 0.2s;"
+                                        onmouseover="this.style.background='#dcfce7';"
+                                        onmouseout="this.style.background='#f0fdf4';"
+                                        title="Xuất toàn bộ hóa đơn nợ khối Farm cho kế toán">
+                                        <i class="fa-solid fa-file-export"></i> Xuất nợ Farm
+                                    </button>
+                                    <span id="farm-total-debt" class="badge"
+                                        style="background: #16a34a; color: white; font-size: 1.05rem; font-weight: 800; padding: 6px 14px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 2px 4px rgba(22,163,74,0.2);">0₫</span>
+                                </div>
                             </div>
                             <div id="debt-farm-list" class="focus-list">
                                 <!-- Dynamic content -->
@@ -3273,10 +3289,19 @@
                         <div class="glass-card focus-column"
                             style="background: white; border-radius: 20px; padding: 1.5rem; border: 1px solid var(--border-color);">
                             <div class="focus-header"
-                                style="font-weight: 800; font-size: 1.1rem; color: #0284c7; border-left: 5px solid #0284c7; padding-left: 15px; margin-bottom: 1.5rem; display: flex; align-items: center; justify-content: space-between;">
+                                style="font-weight: 800; font-size: 1.1rem; color: #0284c7; border-left: 5px solid #0284c7; padding-left: 15px; margin-bottom: 1.5rem; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
                                 <span><i class="fa-solid fa-truck"></i> PHẢI THU VỰA</span>
-                                <span id="vua-total-debt" class="badge"
-                                    style="background: #0284c7; color: white; font-size: 1.05rem; font-weight: 800; padding: 6px 14px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 2px 4px rgba(2,132,199,0.2);">0₫</span>
+                                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                                    <button type="button" onclick="openBulkDebtExportModal('vua')"
+                                        style="background: #f0f9ff; color: #0369a1; border: 1.5px solid #7dd3fc; padding: 5px 12px; border-radius: 999px; font-size: 0.78rem; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; transition: all 0.2s;"
+                                        onmouseover="this.style.background='#e0f2fe';"
+                                        onmouseout="this.style.background='#f0f9ff';"
+                                        title="Xuất toàn bộ hóa đơn nợ khối Vựa cho kế toán">
+                                        <i class="fa-solid fa-file-export"></i> Xuất nợ Vựa
+                                    </button>
+                                    <span id="vua-total-debt" class="badge"
+                                        style="background: #0284c7; color: white; font-size: 1.05rem; font-weight: 800; padding: 6px 14px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 2px 4px rgba(2,132,199,0.2);">0₫</span>
+                                </div>
                             </div>
                             <div id="debt-vua-list" class="focus-list">
                                 <!-- Dynamic content -->
@@ -5850,6 +5875,153 @@
         </div>
     </div>
 
+    <!-- Modal: Xuất Tất Cả Hóa Đơn Nợ (Bàn Giao Kế Toán) -->
+    <div id="bulk-debt-export-modal" class="modal-overlay"
+        style="display: none; align-items: center; justify-content: center; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(15, 23, 42, 0.55); backdrop-filter: blur(6px); z-index: 10000; padding: 1rem; box-sizing: border-box;">
+        <div class="modal-content glassmorphism"
+            style="max-width: 860px !important; width: 100%; max-height: 92vh; background: #ffffff; border-radius: 22px; padding: 0; box-shadow: 0 25px 50px -12px rgba(15, 23, 42, 0.35); display: flex; flex-direction: column; overflow: hidden; border: 1px solid #e2e8f0;">
+            <!-- Header -->
+            <div style="padding: 1.25rem 1.5rem; background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); color: white; display: flex; justify-content: space-between; align-items: center; gap: 12px;">
+                <div style="display: flex; align-items: center; gap: 12px;">
+                    <div style="width: 44px; height: 44px; border-radius: 13px; background: linear-gradient(135deg, #fb7185 0%, #e11d48 100%); display: flex; align-items: center; justify-content: center; font-size: 1.2rem; color: white; box-shadow: 0 4px 12px rgba(225, 29, 72, 0.35); flex-shrink: 0;">
+                        <i class="fa-solid fa-file-invoice-dollar"></i>
+                    </div>
+                    <div>
+                        <h2 style="margin: 0; font-size: 1.15rem; font-weight: 800; color: #ffffff; letter-spacing: -0.2px;">Xuất Toàn Bộ Hóa Đơn Công Nợ (Gửi Kế Toán)</h2>
+                        <p style="margin: 2px 0 0 0; font-size: 0.78rem; color: #94a3b8; font-weight: 500;">Chọn khối Farm hoặc Vựa, lọc khách hàng và xuất bộ hồ sơ thu hồi nợ chuẩn A4 / Excel / Zalo</p>
+                    </div>
+                </div>
+                <button type="button" onclick="closeBulkDebtExportModal()"
+                    style="background: rgba(255,255,255,0.1); color: #e2e8f0; border-radius: 50%; width: 34px; height: 34px; border: none; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 1rem; flex-shrink: 0; transition: all 0.2s;"
+                    onmouseover="this.style.background='rgba(255,255,255,0.2)';"
+                    onmouseout="this.style.background='rgba(255,255,255,0.1)';">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <!-- Body -->
+            <div style="padding: 1.25rem 1.5rem; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 1rem; background: #f8fafc;">
+                <!-- 1. Segmented Filter: Tất cả / Chỉ Farm / Chỉ Vựa -->
+                <div>
+                    <div style="font-size: 0.74rem; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px;">
+                        1. Chọn nhóm đối tượng bàn giao kế toán
+                    </div>
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px;">
+                        <button type="button" id="bulk-debt-type-all" onclick="setBulkDebtTypeFilter('all')"
+                            style="padding: 11px 14px; border-radius: 14px; border: 2px solid #4f46e5; background: #eef2ff; color: #312e81; cursor: pointer; text-align: left; display: flex; flex-direction: column; gap: 3px; transition: all 0.18s;">
+                            <span style="font-size: 0.85rem; font-weight: 800; display: flex; align-items: center; gap: 6px;">
+                                <i class="fa-solid fa-layer-group" style="color: #4f46e5;"></i> Tất cả (Farm + Vựa)
+                            </span>
+                            <span id="bulk-debt-meta-all" style="font-size: 0.76rem; font-weight: 700; color: #4f46e5;">0 khách · 0 ₫</span>
+                        </button>
+                        <button type="button" id="bulk-debt-type-farm" onclick="setBulkDebtTypeFilter('farm')"
+                            style="padding: 11px 14px; border-radius: 14px; border: 2px solid #e2e8f0; background: #ffffff; color: #1e293b; cursor: pointer; text-align: left; display: flex; flex-direction: column; gap: 3px; transition: all 0.18s;">
+                            <span style="font-size: 0.85rem; font-weight: 800; display: flex; align-items: center; gap: 6px;">
+                                <i class="fa-solid fa-leaf" style="color: #16a34a;"></i> Chỉ Khách Farm
+                            </span>
+                            <span id="bulk-debt-meta-farm" style="font-size: 0.76rem; font-weight: 700; color: #16a34a;">0 khách · 0 ₫</span>
+                        </button>
+                        <button type="button" id="bulk-debt-type-vua" onclick="setBulkDebtTypeFilter('vua')"
+                            style="padding: 11px 14px; border-radius: 14px; border: 2px solid #e2e8f0; background: #ffffff; color: #1e293b; cursor: pointer; text-align: left; display: flex; flex-direction: column; gap: 3px; transition: all 0.18s;">
+                            <span style="font-size: 0.85rem; font-weight: 800; display: flex; align-items: center; gap: 6px;">
+                                <i class="fa-solid fa-truck" style="color: #0284c7;"></i> Chỉ Khách Vựa
+                            </span>
+                            <span id="bulk-debt-meta-vua" style="font-size: 0.76rem; font-weight: 700; color: #0284c7;">0 khách · 0 ₫</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 2. Secondary Filters (Search, Date Range, Min Debt) -->
+                <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 12px 14px; display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 10px; align-items: end;">
+                    <div>
+                        <label style="display: block; font-size: 0.7rem; font-weight: 800; color: #64748b; text-transform: uppercase; margin-bottom: 4px;">🔍 Tìm tên khách</label>
+                        <input type="text" id="bulk-debt-search" oninput="onBulkDebtFilterChange()" placeholder="VD: Minh Hương, Dương..."
+                            style="width: 100%; padding: 8px 10px; border-radius: 9px; border: 1.5px solid #e2e8f0; font-size: 0.83rem; font-weight: 600; outline: none; box-sizing: border-box;">
+                    </div>
+                    <div>
+                        <label style="display: block; font-size: 0.7rem; font-weight: 800; color: #64748b; text-transform: uppercase; margin-bottom: 4px;">📅 Từ ngày (Tùy chọn)</label>
+                        <input type="date" id="bulk-debt-date-from" onchange="onBulkDebtFilterChange()"
+                            style="width: 100%; padding: 7px 10px; border-radius: 9px; border: 1.5px solid #e2e8f0; font-size: 0.83rem; font-weight: 600; outline: none; box-sizing: border-box;">
+                    </div>
+                    <div>
+                        <label style="display: block; font-size: 0.7rem; font-weight: 800; color: #64748b; text-transform: uppercase; margin-bottom: 4px;">📅 Đến ngày (Tùy chọn)</label>
+                        <input type="date" id="bulk-debt-date-to" onchange="onBulkDebtFilterChange()"
+                            style="width: 100%; padding: 7px 10px; border-radius: 9px; border: 1.5px solid #e2e8f0; font-size: 0.83rem; font-weight: 600; outline: none; box-sizing: border-box;">
+                    </div>
+                    <div>
+                        <label style="display: block; font-size: 0.7rem; font-weight: 800; color: #64748b; text-transform: uppercase; margin-bottom: 4px;">💰 Mức nợ tối thiểu</label>
+                        <select id="bulk-debt-min-amount" onchange="onBulkDebtFilterChange()"
+                            style="width: 100%; padding: 8px 10px; border-radius: 9px; border: 1.5px solid #e2e8f0; font-size: 0.83rem; font-weight: 700; color: #1e293b; outline: none; background: white; box-sizing: border-box; cursor: pointer;">
+                            <option value="0">Tất cả khoản nợ (&gt; 0 ₫)</option>
+                            <option value="1000000">Từ 1.000.000 ₫ trở lên</option>
+                            <option value="3000000">Từ 3.000.000 ₫ trở lên</option>
+                            <option value="5000000">Từ 5.000.000 ₫ trở lên</option>
+                            <option value="10000000">Từ 10.000.000 ₫ trở lên</option>
+                            <option value="20000000">Từ 20.000.000 ₫ trở lên</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- 3. Summary Bar & Print Options -->
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; background: linear-gradient(90deg, #fff1f2 0%, #ffe4e6 100%); border: 1px solid #fecdd3; border-radius: 14px; padding: 10px 14px;">
+                    <div style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap;">
+                        <label style="display: inline-flex; align-items: center; gap: 7px; font-size: 0.84rem; font-weight: 800; color: #0f172a; cursor: pointer; user-select: none; margin: 0;">
+                            <input type="checkbox" id="bulk-debt-check-all" checked onchange="toggleBulkDebtSelectAll(this.checked)"
+                                style="width: 17px; height: 17px; accent-color: #e11d48; cursor: pointer;">
+                            Chọn tất cả
+                        </label>
+                        <span id="bulk-debt-selected-summary" style="font-size: 0.84rem; font-weight: 700; color: #475569;">
+                            Đang chọn: <b style="color:#0f172a;">0</b> khách · <b style="color:#0f172a;">0</b> toa
+                        </span>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 8px;">
+                        <span style="font-size: 0.76rem; font-weight: 800; color: #be123c; text-transform: uppercase;">Tổng cần thu:</span>
+                        <span id="bulk-debt-selected-total" style="font-size: 1.2rem; font-weight: 900; color: #e11d48;">0 ₫</span>
+                    </div>
+                </div>
+
+                <!-- 4. Scrollable Checklist of Debtors -->
+                <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; min-height: 200px; max-height: 300px;">
+                    <div id="bulk-debt-buyer-list" style="overflow-y: auto; flex: 1; divide-y: 1px solid #f1f5f9;">
+                        <!-- Populated dynamically -->
+                    </div>
+                </div>
+
+                <!-- 5. Print layout options -->
+                <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; font-size: 0.8rem; color: #475569; padding: 2px 4px;">
+                    <label style="display: inline-flex; align-items: center; gap: 7px; font-weight: 700; cursor: pointer; user-select: none; margin: 0;">
+                        <input type="checkbox" id="bulk-debt-include-details" checked style="width: 16px; height: 16px; accent-color: #4f46e5; cursor: pointer;">
+                        Kèm hóa đơn chi tiết từng khách bên dưới Bảng Tổng Hợp (khi In / Xuất PDF)
+                    </label>
+                    <label style="display: inline-flex; align-items: center; gap: 7px; font-weight: 700; cursor: pointer; user-select: none; margin: 0;">
+                        <input type="checkbox" id="bulk-debt-page-break" checked style="width: 16px; height: 16px; accent-color: #4f46e5; cursor: pointer;">
+                        Tách mỗi hóa đơn khách sang 1 trang riêng (dễ phát lẻ cho từng khách)
+                    </label>
+                </div>
+            </div>
+
+            <!-- Footer Actions -->
+            <div style="padding: 1rem 1.5rem; background: #ffffff; border-top: 1px solid #e2e8f0; display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px;">
+                <button type="button" onclick="exportBulkDebtPrintPDF()"
+                    style="padding: 12px 14px; border-radius: 12px; border: none; background: linear-gradient(135deg, #4f46e5 0%, #3730a3 100%); color: white; font-weight: 800; font-size: 0.85rem; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 4px 12px rgba(79, 70, 229, 0.28);">
+                    <i class="fa-solid fa-print"></i> In / Xuất PDF Tất Cả (A4)
+                </button>
+                <button type="button" onclick="exportBulkDebtExcel()"
+                    style="padding: 12px 14px; border-radius: 12px; border: none; background: linear-gradient(135deg, #059669 0%, #047857 100%); color: white; font-weight: 800; font-size: 0.85rem; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 4px 12px rgba(5, 150, 105, 0.25);">
+                    <i class="fa-solid fa-file-excel"></i> Tải File Excel Kế Toán
+                </button>
+                <button type="button" onclick="exportBulkDebtZalo('summary')"
+                    style="padding: 12px 14px; border-radius: 12px; border: 1.5px solid #c4b5fd; background: #f5f3ff; color: #5b21b6; font-weight: 800; font-size: 0.84rem; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 7px;">
+                    <i class="fa-solid fa-list-ol"></i> Copy Tổng Hợp (Zalo)
+                </button>
+                <button type="button" onclick="exportBulkDebtZalo('detailed')"
+                    style="padding: 12px 14px; border-radius: 12px; border: 1.5px solid #cbd5e1; background: #f8fafc; color: #334155; font-weight: 800; font-size: 0.84rem; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 7px;">
+                    <i class="fa-solid fa-copy"></i> Copy Chi Tiết Tất Cả Toa
+                </button>
+            </div>
+        </div>
+    </div>
+
     <!-- Modal: Export Calendar Text -->
     <div id="export-text-modal" class="modal-overlay"
         style="display: none; align-items: center; justify-content: center; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0, 0, 0, 0.4); backdrop-filter: blur(4px); z-index: 10001;">
@@ -6762,7 +6934,7 @@ placeholder="Ví dụ:&#10;Ngày 3-7&#10;50 ôhg x 10&#10;Ngày 4-7&#10;60 ôhg 
     <script src="flower_cycles_db.js?v=20260621_v2"></script>
     <script src="multiyear_planner.js"></script>
     <script src="todo_v2.js?v=20260723_v2"></script>
-    <script src="app.js?v=20261122_v5"></script>
+    <script src="app.js?v=20261227_v1"></script>
     <script src="pending_images.js?v=20261116_v1"></script>
     <script src="investment.js"></script>
     <script src="formulas.js"></script>

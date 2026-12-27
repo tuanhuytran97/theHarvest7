@@ -3409,19 +3409,10 @@ document.addEventListener("DOMContentLoaded", () => {
             .replace(/'/g, '&#39;');
     }
 
-    function renderDebtTable() {
-        const masterView = document.getElementById('debt-master-view');
-        const detailView = document.getElementById('debt-detail-view');
-        const filterVal = document.getElementById('debt-filter') ? document.getElementById('debt-filter').value : 'farm';
+    function computeDebtBuyersSnapshot() {
+        const debtData = farmData.filter(row => (row["Status"] || "").toLowerCase() !== "xong");
 
-        if (masterView) masterView.style.display = 'grid';
-        if (detailView) detailView.style.display = 'none';
-
-        let debtData = farmData.filter(row => (row["Status"] || "").toLowerCase() !== "xong");
-
-        // The UI filters have been removed, so we always process all data to render both columns at once
-
-        // 1. Group items by Date + Buyer to get the unique transactions
+        // 1. Group items by Date + Buyer to get unique daily transactions
         const transactions = {};
         debtData.forEach(row => {
             if (!row.parsedDate || isNaN(row.parsedDate.getTime())) return;
@@ -3443,7 +3434,6 @@ document.addEventListener("DOMContentLoaded", () => {
                     totalQty: 0,
                     isVua: isVua
                 };
-
             }
 
             const t = transactions[key];
@@ -3462,7 +3452,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
             t.lines.push({ qty, price, flowerType, dtBong, actualPaid, note: rowNote, rawRow: row, isVua });
             t.totalQty += qty;
-            t.paid += actualPaid; // This now safely extracts millions from e.g. "1.600.000đ"
+            t.paid += actualPaid;
             if (actualPaid > 0) {
                 if (!t.paymentItems) t.paymentItems = [];
                 t.paymentItems.push({
@@ -3473,7 +3463,6 @@ document.addEventListener("DOMContentLoaded", () => {
             }
 
             if (isVua) {
-                // Remove the 'vuaExpectedAdded' logic completely so multiple batches on the same day sum correctly
                 if (tPhaiThu > 0) {
                     t.totalExpected += tPhaiThu;
                 }
@@ -3492,9 +3481,23 @@ document.addEventListener("DOMContentLoaded", () => {
                 buyers[t.buyer].isVua = true;
             }
             buyers[t.buyer].totalDebt += (t.totalExpected - t.paid);
-            buyers[t.buyer].orderCount += 1; // Đếm số ngày nợ thay vì số đơn lẻ
+            buyers[t.buyer].orderCount += 1;
             buyers[t.buyer].transactions.push(t);
         });
+
+        const activeBuyers = Object.values(buyers).filter(b => b.totalDebt > 0);
+        const sortedBuyers = activeBuyers.sort((a, b) => b.totalDebt - a.totalDebt);
+        return { buyers, sortedBuyers };
+    }
+
+    function renderDebtTable() {
+        const masterView = document.getElementById('debt-master-view');
+        const detailView = document.getElementById('debt-detail-view');
+
+        if (masterView) masterView.style.display = 'grid';
+        if (detailView) detailView.style.display = 'none';
+
+        const { buyers, sortedBuyers } = computeDebtBuyersSnapshot();
 
         // 3. Render Master List
         const farmListContainer = document.getElementById('debt-farm-list');
@@ -3514,10 +3517,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
         let farmCount = 0;
         let vuaCount = 0;
-
-        // Filter out fully paid buyers globally
-        const activeBuyers = Object.values(buyers).filter(b => b.totalDebt > 0);
-        const sortedBuyers = activeBuyers.sort((a, b) => b.totalDebt - a.totalDebt);
 
         sortedBuyers.forEach(b => {
             globalDebt += b.totalDebt;
@@ -3569,6 +3568,1140 @@ document.addEventListener("DOMContentLoaded", () => {
             if (detailView) detailView.style.display = 'none';
         }
     }
+
+    // ═══════════════════════════════════════════════════════════════════
+    //  XUẤT TẤT CẢ HÓA ĐƠN CÔNG NỢ (BÀN GIAO KẾ TOÁN ĐI THU NỢ)
+    // ═══════════════════════════════════════════════════════════════════
+    let bulkDebtTypeFilter = 'all'; // 'all' | 'farm' | 'vua'
+    let bulkDebtUncheckedSet = new Set();
+    let lastFilteredBulkEntries = [];
+
+    function parseBulkIsoDateToTs(val, endOfDay) {
+        if (!val) return null;
+        const parts = String(val).split('-');
+        if (parts.length !== 3) return null;
+        const y = parseInt(parts[0], 10);
+        const m = parseInt(parts[1], 10) - 1;
+        const d = parseInt(parts[2], 10);
+        if (isNaN(y) || isNaN(m) || isNaN(d)) return null;
+        return endOfDay
+            ? new Date(y, m, d, 23, 59, 59, 999).getTime()
+            : new Date(y, m, d, 0, 0, 0, 0).getTime();
+    }
+
+    function formatShortDateYY(dateStr) {
+        if (!dateStr) return '';
+        const parts = String(dateStr).split('/');
+        if (parts.length === 3 && parts[2].length === 4) {
+            return `${parts[0]}/${parts[1]}/${parts[2].slice(-2)}`;
+        }
+        return dateStr;
+    }
+
+    function buildBulkBuyerEntry(buyer, fromTs, toTs) {
+        const sortedAll = [...(buyer.transactions || [])].sort((a, b) => a.rawDate - b.rawDate);
+        let oldDebt = 0;
+        if (fromTs !== null) {
+            sortedAll.forEach(t => {
+                if (t.rawDate < fromTs) {
+                    oldDebt += ((t.totalExpected || 0) - (t.paid || 0));
+                }
+            });
+        }
+
+        const filteredTx = sortedAll.filter(t => {
+            if (fromTs !== null && t.rawDate < fromTs) return false;
+            if (toTs !== null && t.rawDate > toTs) return false;
+            return true;
+        });
+
+        let periodQty = 0;
+        let periodExpected = 0;
+        let periodPaid = 0;
+        filteredTx.forEach(t => {
+            periodQty += (t.totalQty || 0);
+            periodExpected += (t.totalExpected || 0);
+            periodPaid += (t.paid || 0);
+        });
+
+        const remainingDebt = oldDebt + periodExpected - periodPaid;
+        const firstDateStr = filteredTx.length > 0
+            ? formatShortDateYY(filteredTx[0].dateStr)
+            : (sortedAll.length > 0 ? formatShortDateYY(sortedAll[0].dateStr) : '');
+        const lastDateStr = filteredTx.length > 0
+            ? formatShortDateYY(filteredTx[filteredTx.length - 1].dateStr)
+            : (sortedAll.length > 0 ? formatShortDateYY(sortedAll[sortedAll.length - 1].dateStr) : '');
+
+        return {
+            buyer,
+            name: buyer.name,
+            isVua: !!buyer.isVua,
+            typeLabel: buyer.isVua ? 'Vựa' : 'Farm',
+            oldDebt,
+            filteredTx,
+            txCount: filteredTx.length,
+            periodQty,
+            periodExpected,
+            periodPaid,
+            remainingDebt,
+            firstDateStr,
+            lastDateStr
+        };
+    }
+
+    function updateBulkDebtTypeButtonsUI(allEntries) {
+        let allCount = 0, allSum = 0;
+        let farmCount = 0, farmSum = 0;
+        let vuaCount = 0, vuaSum = 0;
+
+        allEntries.forEach(e => {
+            allCount++;
+            allSum += e.remainingDebt;
+            if (e.isVua) {
+                vuaCount++;
+                vuaSum += e.remainingDebt;
+            } else {
+                farmCount++;
+                farmSum += e.remainingDebt;
+            }
+        });
+
+        const metaAll = document.getElementById('bulk-debt-meta-all');
+        const metaFarm = document.getElementById('bulk-debt-meta-farm');
+        const metaVua = document.getElementById('bulk-debt-meta-vua');
+        if (metaAll) metaAll.textContent = `${allCount} khách · ${formatCurrency(allSum)}`;
+        if (metaFarm) metaFarm.textContent = `${farmCount} khách · ${formatCurrency(farmSum)}`;
+        if (metaVua) metaVua.textContent = `${vuaCount} khách · ${formatCurrency(vuaSum)}`;
+
+        const configs = [
+            { id: 'bulk-debt-type-all', key: 'all', border: '#4f46e5', bg: '#eef2ff', text: '#312e81' },
+            { id: 'bulk-debt-type-farm', key: 'farm', border: '#16a34a', bg: '#f0fdf4', text: '#14532d' },
+            { id: 'bulk-debt-type-vua', key: 'vua', border: '#0284c7', bg: '#f0f9ff', text: '#0c4a6e' }
+        ];
+        configs.forEach(cfg => {
+            const btn = document.getElementById(cfg.id);
+            if (!btn) return;
+            const active = bulkDebtTypeFilter === cfg.key;
+            btn.style.borderColor = active ? cfg.border : '#e2e8f0';
+            btn.style.background = active ? cfg.bg : '#ffffff';
+            btn.style.color = active ? cfg.text : '#1e293b';
+            btn.style.boxShadow = active ? `0 4px 12px ${cfg.border}22` : 'none';
+        });
+    }
+
+    function computeFilteredBulkEntries() {
+        const { sortedBuyers } = computeDebtBuyersSnapshot();
+        const fromVal = document.getElementById('bulk-debt-date-from')?.value || '';
+        const toVal = document.getElementById('bulk-debt-date-to')?.value || '';
+        const fromTs = parseBulkIsoDateToTs(fromVal, false);
+        const toTs = parseBulkIsoDateToTs(toVal, true);
+        const searchNorm = normalizeSearchText(document.getElementById('bulk-debt-search')?.value || '');
+        const minDebt = parseFloat(document.getElementById('bulk-debt-min-amount')?.value || '0') || 0;
+
+        // Base entries matching date filter & positive debt (used for the 3 top counters)
+        const baseEntries = sortedBuyers
+            .map(b => buildBulkBuyerEntry(b, fromTs, toTs))
+            .filter(e => {
+                if (e.remainingDebt <= 0) return false;
+                if ((fromTs !== null || toTs !== null) && e.txCount === 0) return false;
+                return true;
+            })
+            .sort((a, b) => b.remainingDebt - a.remainingDebt);
+
+        updateBulkDebtTypeButtonsUI(baseEntries);
+
+        const filtered = baseEntries.filter(e => {
+            if (bulkDebtTypeFilter === 'farm' && e.isVua) return false;
+            if (bulkDebtTypeFilter === 'vua' && !e.isVua) return false;
+            if (minDebt > 0 && e.remainingDebt < minDebt) return false;
+            if (searchNorm && !normalizeSearchText(e.name).includes(searchNorm)) return false;
+            return true;
+        });
+
+        lastFilteredBulkEntries = filtered;
+        return filtered;
+    }
+
+    function updateBulkDebtSelectionSummary() {
+        const selected = lastFilteredBulkEntries.filter(e => !bulkDebtUncheckedSet.has(e.name));
+        const totalTx = selected.reduce((s, e) => s + e.txCount, 0);
+        const totalDebt = selected.reduce((s, e) => s + e.remainingDebt, 0);
+
+        const summaryEl = document.getElementById('bulk-debt-selected-summary');
+        const totalEl = document.getElementById('bulk-debt-selected-total');
+        const chkAll = document.getElementById('bulk-debt-check-all');
+
+        if (summaryEl) {
+            summaryEl.innerHTML = `Đang chọn: <b style="color:#0f172a;">${selected.length}/${lastFilteredBulkEntries.length}</b> khách · <b style="color:#0f172a;">${totalTx}</b> toa`;
+        }
+        if (totalEl) {
+            totalEl.textContent = formatCurrency(totalDebt);
+        }
+        if (chkAll) {
+            chkAll.checked = lastFilteredBulkEntries.length > 0 && selected.length === lastFilteredBulkEntries.length;
+            chkAll.indeterminate = selected.length > 0 && selected.length < lastFilteredBulkEntries.length;
+        }
+    }
+
+    function renderBulkDebtModalList() {
+        const listEl = document.getElementById('bulk-debt-buyer-list');
+        if (!listEl) return;
+
+        const entries = computeFilteredBulkEntries();
+
+        if (entries.length === 0) {
+            listEl.innerHTML = `
+                <div style="padding: 2.2rem 1rem; text-align: center; color: #64748b; font-weight: 600; font-size: 0.9rem;">
+                    <i class="fa-regular fa-circle-check" style="font-size: 1.8rem; color: #10b981; display: block; margin-bottom: 8px;"></i>
+                    Không có khách nợ nào khớp với bộ lọc hiện tại.
+                </div>`;
+            updateBulkDebtSelectionSummary();
+            return;
+        }
+
+        listEl.innerHTML = entries.map((e, idx) => {
+            const checked = !bulkDebtUncheckedSet.has(e.name);
+            const badgeStyle = e.isVua
+                ? 'background:#e0f2fe; color:#0369a1; border:1px solid #bae6fd;'
+                : 'background:#dcfce7; color:#15803d; border:1px solid #bbf7d0;';
+            const badgeIcon = e.isVua ? '🚚 Vựa' : '🌿 Farm';
+            const rangeText = e.firstDateStr && e.lastDateStr
+                ? (e.firstDateStr === e.lastDateStr ? e.firstDateStr : `${e.firstDateStr} → ${e.lastDateStr}`)
+                : '—';
+            const safeNameHtml = escapeHtmlAttr(e.name);
+
+            return `
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-bottom: 1px solid #f1f5f9; background: ${checked ? '#ffffff' : '#f8fafc'}; opacity: ${checked ? '1' : '0.62'}; transition: background 0.15s;">
+                    <label style="display: flex; align-items: center; gap: 10px; cursor: pointer; flex: 1; min-width: 0; margin: 0;">
+                        <input type="checkbox" data-buyer="${safeNameHtml}" ${checked ? 'checked' : ''}
+                            onchange="toggleBulkDebtBuyer(this.getAttribute('data-buyer'), this.checked)"
+                            style="width: 17px; height: 17px; accent-color: #e11d48; cursor: pointer; flex-shrink: 0;">
+                        <span style="font-size: 0.75rem; font-weight: 800; color: #94a3b8; width: 24px; flex-shrink: 0;">#${idx + 1}</span>
+                        <div style="min-width: 0; display: flex; flex-direction: column; gap: 2px;">
+                            <div style="display: flex; align-items: center; gap: 7px; flex-wrap: wrap;">
+                                <span style="font-weight: 800; font-size: 0.9rem; color: #0f172a;">${safeNameHtml}</span>
+                                <span style="font-size: 0.68rem; font-weight: 800; padding: 1px 8px; border-radius: 999px; ${badgeStyle}">${badgeIcon}</span>
+                            </div>
+                            <div style="font-size: 0.75rem; color: #64748b; font-weight: 600;">
+                                ${e.txCount} toa · Kỳ nợ: ${rangeText}${e.periodPaid > 0 ? ` · <span style="color:#059669;">Đã trả ${formatCurrency(e.periodPaid)}</span>` : ''}${e.oldDebt > 0 ? ` · <span style="color:#d97706;">Nợ cũ ${formatCurrency(e.oldDebt)}</span>` : ''}
+                            </div>
+                        </div>
+                    </label>
+                    <div style="display: flex; align-items: center; gap: 10px; flex-shrink: 0;">
+                        <span style="font-weight: 900; font-size: 0.95rem; color: #e11d48; white-space: nowrap;">${formatCurrency(e.remainingDebt)}</span>
+                        <button type="button" data-buyer="${safeNameHtml}" onclick="previewSingleBulkBuyerReceipt(this.getAttribute('data-buyer'))"
+                            style="background: #f1f5f9; color: #475569; border: 1px solid #e2e8f0; border-radius: 8px; padding: 4px 9px; font-size: 0.74rem; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;"
+                            title="Xem trước hóa đơn lẻ của khách này">
+                            <i class="fa-regular fa-eye"></i> Xem lẻ
+                        </button>
+                    </div>
+                </div>`;
+        }).join('');
+
+        updateBulkDebtSelectionSummary();
+    }
+
+    window.openBulkDebtExportModal = function (initialType) {
+        bulkDebtTypeFilter = (initialType === 'farm' || initialType === 'vua') ? initialType : 'all';
+        bulkDebtUncheckedSet.clear();
+        const modal = document.getElementById('bulk-debt-export-modal');
+        if (!modal) return;
+        if (!modal._backdropBound) {
+            modal.addEventListener('click', (ev) => {
+                if (ev.target === modal) window.closeBulkDebtExportModal();
+            });
+            modal._backdropBound = true;
+        }
+        renderBulkDebtModalList();
+        modal.style.display = 'flex';
+    };
+
+    window.closeBulkDebtExportModal = function () {
+        const modal = document.getElementById('bulk-debt-export-modal');
+        if (modal) modal.style.display = 'none';
+    };
+
+    window.setBulkDebtTypeFilter = function (type) {
+        bulkDebtTypeFilter = (type === 'farm' || type === 'vua') ? type : 'all';
+        renderBulkDebtModalList();
+    };
+
+    window.onBulkDebtFilterChange = function () {
+        renderBulkDebtModalList();
+    };
+
+    window.toggleBulkDebtBuyer = function (buyerName, isChecked) {
+        if (!buyerName) return;
+        if (isChecked) bulkDebtUncheckedSet.delete(buyerName);
+        else bulkDebtUncheckedSet.add(buyerName);
+        renderBulkDebtModalList();
+    };
+
+    window.toggleBulkDebtSelectAll = function (isChecked) {
+        if (isChecked) {
+            lastFilteredBulkEntries.forEach(e => bulkDebtUncheckedSet.delete(e.name));
+        } else {
+            lastFilteredBulkEntries.forEach(e => bulkDebtUncheckedSet.add(e.name));
+        }
+        renderBulkDebtModalList();
+    };
+
+    window.previewSingleBulkBuyerReceipt = function (buyerName) {
+        const { buyers } = computeDebtBuyersSnapshot();
+        const targetBuyer = buyers[buyerName];
+        if (!targetBuyer) return;
+
+        const prevBuyer = currentSelectedBuyer;
+        const fromEl = document.getElementById('invoice-date-from');
+        const toEl = document.getElementById('invoice-date-to');
+        const prevFrom = fromEl ? fromEl.value : '';
+        const prevTo = toEl ? toEl.value : '';
+
+        const bulkFrom = document.getElementById('bulk-debt-date-from')?.value || '';
+        const bulkTo = document.getElementById('bulk-debt-date-to')?.value || '';
+        if (fromEl) fromEl.value = bulkFrom;
+        if (toEl) toEl.value = bulkTo;
+
+        currentSelectedBuyer = targetBuyer;
+        const receiptModal = document.getElementById('receipt-modal');
+        if (receiptModal) receiptModal.style.zIndex = '10005';
+        if (typeof window.showReceipt === 'function') {
+            window.showReceipt();
+        }
+
+        if (receiptModal) {
+            const obs = new MutationObserver(() => {
+                if (receiptModal.style.display === 'none') {
+                    obs.disconnect();
+                    currentSelectedBuyer = prevBuyer;
+                    if (fromEl) fromEl.value = prevFrom;
+                    if (toEl) toEl.value = prevTo;
+                }
+            });
+            obs.observe(receiptModal, { attributes: true, attributeFilter: ['style'] });
+        }
+    };
+
+    function getSelectedBulkDebtEntriesOrWarn() {
+        computeFilteredBulkEntries();
+        const selected = lastFilteredBulkEntries.filter(e => !bulkDebtUncheckedSet.has(e.name));
+        if (selected.length === 0) {
+            if (typeof showToast === 'function') {
+                showToast('Vui lòng chọn ít nhất 1 khách hàng còn nợ để xuất!', 'warning');
+            } else {
+                alert('Vui lòng chọn ít nhất 1 khách hàng còn nợ để xuất!');
+            }
+            return null;
+        }
+        return selected;
+    }
+
+    function getBulkDebtFilterTitleMeta() {
+        const typeTitleMap = {
+            all: 'TẤT CẢ KHÁCH NỢ (FARM & VỰA)',
+            farm: 'KHỐI KHÁCH HÀNG FARM',
+            vua: 'KHỐI KHÁCH HÀNG VỰA'
+        };
+        const typeSlugMap = {
+            all: 'Farm_Va_Vua',
+            farm: 'Farm',
+            vua: 'Vua'
+        };
+        const fromVal = document.getElementById('bulk-debt-date-from')?.value || '';
+        const toVal = document.getElementById('bulk-debt-date-to')?.value || '';
+        let dateRangeLabel = 'Toàn bộ các toa chưa tất toán';
+        if (fromVal && toVal) {
+            const f = fromVal.split('-').reverse().join('/');
+            const t = toVal.split('-').reverse().join('/');
+            dateRangeLabel = f === t ? `Ngày ${f}` : `Từ ${f} đến ${t}`;
+        } else if (fromVal) {
+            dateRangeLabel = `Từ ngày ${fromVal.split('-').reverse().join('/')} đến nay`;
+        } else if (toVal) {
+            dateRangeLabel = `Tính đến ngày ${toVal.split('-').reverse().join('/')}`;
+        }
+        return {
+            typeTitle: typeTitleMap[bulkDebtTypeFilter] || typeTitleMap.all,
+            typeSlug: typeSlugMap[bulkDebtTypeFilter] || 'TatCa',
+            dateRangeLabel,
+            fromVal,
+            toVal
+        };
+    }
+
+    function formatTransactionSummaryForBulk(t, isVua) {
+        return (t.lines || [])
+            .filter(l => l.qty > 0)
+            .map(l => {
+                if (isVua) return `${l.qty} ${l.flowerType}`;
+                const shortPrice = l.price >= 1000
+                    ? (l.price / 1000).toLocaleString('en-US', { maximumFractionDigits: 1 }) + 'k'
+                    : l.price;
+                return `${l.qty} ${l.flowerType} x ${shortPrice}`;
+            })
+            .join(', ');
+    }
+
+    // 1. IN / XUẤT PDF TOÀN BỘ HÓA ĐƠN CHUẨN A4 (BẢNG TỔNG HỢP + TỪNG PHIẾU KHÁCH)
+    window.exportBulkDebtPrintPDF = function () {
+        const selected = getSelectedBulkDebtEntriesOrWarn();
+        if (!selected) return;
+
+        const includeDetails = document.getElementById('bulk-debt-include-details')?.checked !== false;
+        const pageBreakEach = document.getElementById('bulk-debt-page-break')?.checked !== false;
+        const meta = getBulkDebtFilterTitleMeta();
+
+        const now = new Date();
+        const exportTimeStr = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+        const docCode = `CN-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
+
+        let sumTx = 0, sumQty = 0, sumOldDebt = 0, sumExpected = 0, sumPaid = 0, sumRemaining = 0;
+        selected.forEach(e => {
+            sumTx += e.txCount;
+            sumQty += e.periodQty;
+            sumOldDebt += e.oldDebt;
+            sumExpected += e.periodExpected;
+            sumPaid += e.periodPaid;
+            sumRemaining += e.remainingDebt;
+        });
+
+        const summaryRowsHtml = selected.map((e, i) => {
+            const rangeStr = e.firstDateStr && e.lastDateStr
+                ? (e.firstDateStr === e.lastDateStr ? e.firstDateStr : `${e.firstDateStr} → ${e.lastDateStr}`)
+                : '—';
+            const totalBilled = e.oldDebt + e.periodExpected;
+            const tagClass = e.isVua ? 'tag-vua' : 'tag-farm';
+            return `
+                <tr>
+                    <td class="tc">${i + 1}</td>
+                    <td><strong>${escapeHtmlAttr(e.name)}</strong></td>
+                    <td class="tc"><span class="type-pill ${tagClass}">${e.typeLabel}</span></td>
+                    <td class="tc">${e.txCount}</td>
+                    <td class="tc muted">${rangeStr}</td>
+                    <td class="tr">${formatCurrency(totalBilled)}</td>
+                    <td class="tr paid">${e.periodPaid > 0 ? formatCurrency(e.periodPaid) : '0 ₫'}</td>
+                    <td class="tr debt">${formatCurrency(e.remainingDebt)}</td>
+                    <td class="collect-col"></td>
+                </tr>`;
+        }).join('');
+
+        let detailPagesHtml = '';
+        if (includeDetails) {
+            detailPagesHtml = selected.map((e, idx) => {
+                let runningTotal = e.oldDebt;
+                let runningPaid = 0;
+
+                let txRowsHtml = '';
+                if (e.oldDebt !== 0) {
+                    txRowsHtml += `
+                        <tr class="old-debt-row">
+                            <td class="tc muted">Kỳ trước</td>
+                            <td><strong>Nợ cũ chuyển sang</strong></td>
+                            <td class="tr"><strong>${formatCurrency(e.oldDebt)}</strong></td>
+                        </tr>`;
+                }
+
+                e.filteredTx.forEach(t => {
+                    runningTotal += (t.totalExpected || 0);
+                    runningPaid += (t.paid || 0);
+
+                    const shortDate = formatShortDateYY(t.dateStr);
+                    const summaryText = escapeHtmlAttr(formatTransactionSummaryForBulk(t, e.isVua));
+                    const paymentItems = t.paymentItems || [];
+                    const payHtml = paymentItems.length > 0
+                        ? paymentItems.map(p => {
+                            const reason = escapeHtmlAttr(p.note || 'Thanh toán');
+                            return `<div class="pay-note">✅ Đã thu: <b>${formatCurrency(p.amount)}</b> — ${reason}</div>`;
+                        }).join('')
+                        : (t.paid > 0 ? `<div class="pay-note">✅ Đã thu: <b>${formatCurrency(t.paid)}</b></div>` : '');
+
+                    const fallbackDesc = paymentItems.length > 0
+                        ? '<span class="muted-italic">Thu tiền / Cấn trừ công nợ</span>'
+                        : '<span class="muted-italic">Giao dịch thanh toán</span>';
+
+                    txRowsHtml += `
+                        <tr>
+                            <td class="tc date-cell">${escapeHtmlAttr(shortDate)}</td>
+                            <td>
+                                <div>${summaryText || fallbackDesc}</div>
+                                ${payHtml}
+                            </td>
+                            <td class="tr"><strong>${formatCurrency(t.totalExpected)}</strong></td>
+                        </tr>`;
+
+                    if (t.paid > 0) {
+                        const runningDebt = runningTotal - runningPaid;
+                        txRowsHtml += `
+                            <tr class="subtotal-row">
+                                <td colspan="3">
+                                    <div class="subtotal-bar">
+                                        <span>📌 Cộng dồn đến ${escapeHtmlAttr(shortDate)}: <b>${formatCurrency(runningTotal)}</b></span>
+                                        <span class="paid">Đã thu: ${formatCurrency(runningPaid)}</span>
+                                        <span class="debt">Còn nợ: ${formatCurrency(runningDebt)}</span>
+                                    </div>
+                                </td>
+                            </tr>`;
+                    }
+                });
+
+                const rangeStr = e.firstDateStr && e.lastDateStr
+                    ? (e.firstDateStr === e.lastDateStr ? e.firstDateStr : `${e.firstDateStr} → ${e.lastDateStr}`)
+                    : '—';
+
+                return `
+                    <section class="invoice-card ${pageBreakEach ? 'force-page-break' : 'compact-break'}">
+                        <div class="inv-top">
+                            <div class="brand-block">
+                                <div class="brand-mark">🌿</div>
+                                <div>
+                                    <div class="brand-name">THEHARVEST7</div>
+                                    <div class="brand-sub">Nông trại hoa cao cấp &amp; Cung cấp vựa</div>
+                                </div>
+                            </div>
+                            <div class="inv-code-block">
+                                <div class="inv-title">PHIẾU ĐỐI CHIẾU &amp; THU HỒI CÔNG NỢ</div>
+                                <div class="inv-meta">Phiếu số: <b>#${String(idx + 1).padStart(2, '0')}/${String(selected.length).padStart(2, '0')}</b> · Mã đợt: ${docCode} · Ngày in: ${exportTimeStr}</div>
+                            </div>
+                        </div>
+
+                        <div class="customer-banner">
+                            <div>
+                                <div class="cust-label">KHÁCH HÀNG</div>
+                                <div class="cust-name">${escapeHtmlAttr(e.name)} <span class="type-pill ${e.isVua ? 'tag-vua' : 'tag-farm'}">${e.isVua ? 'Khách Vựa' : 'Khách Farm'}</span></div>
+                            </div>
+                            <div style="text-align: right;">
+                                <div class="cust-label">KỲ ĐỐI CHIẾU</div>
+                                <div class="cust-period">${e.txCount} toa (${rangeStr})</div>
+                            </div>
+                        </div>
+
+                        <table class="inv-table">
+                            <thead>
+                                <tr>
+                                    <th style="width: 78px; text-align: center;">Ngày</th>
+                                    <th>Chi tiết mặt hàng &amp; Lịch sử thanh toán</th>
+                                    <th style="width: 130px; text-align: right;">Thành tiền</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${txRowsHtml}
+                            </tbody>
+                        </table>
+
+                        <div class="inv-summary-grid">
+                            <div class="inv-collect-note">
+                                <div style="font-weight: 800; color: #334155; margin-bottom: 6px; font-size: 0.78rem; text-transform: uppercase;">Phần xác nhận thu tiền (Dành cho kế toán)</div>
+                                <div class="dotted-line">Ngày thu: ....../....../202.... &nbsp;&nbsp; Hình thức: ☐ Tiền mặt &nbsp; ☐ Chuyển khoản</div>
+                                <div class="dotted-line">Số tiền thực thu: ....................................................................................</div>
+                                <div class="dotted-line">Ghi chú / Chữ ký khách hàng: ..................................................................</div>
+                            </div>
+                            <div class="inv-totals-box">
+                                <div class="tot-row"><span>Sản lượng trong kỳ:</span><strong>${formatNumber(e.periodQty)} bông</strong></div>
+                                ${e.oldDebt !== 0 ? `<div class="tot-row"><span>Nợ cũ kỳ trước:</span><strong>${formatCurrency(e.oldDebt)}</strong></div>` : ''}
+                                <div class="tot-row"><span>Tổng tiền đơn:</span><strong>${formatCurrency(e.periodExpected)}</strong></div>
+                                <div class="tot-row paid"><span>Đã thanh toán:</span><strong>${formatCurrency(e.periodPaid)}</strong></div>
+                                <div class="tot-row grand-debt">
+                                    <span>CÒN PHẢI THU:</span>
+                                    <strong>${formatCurrency(e.remainingDebt)}</strong>
+                                </div>
+                            </div>
+                        </div>
+                    </section>`;
+            }).join('');
+        }
+
+        const fullHtml = `<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<title>HoSoCongNo_${meta.typeSlug}_${docCode}</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<style>
+    * { box-sizing: border-box; }
+    body {
+        margin: 0;
+        padding: 0;
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        color: #0f172a;
+        background: #e2e8f0;
+        font-size: 12.5px;
+        line-height: 1.45;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+    }
+    .toolbar {
+        position: sticky;
+        top: 0;
+        z-index: 100;
+        background: #0f172a;
+        color: white;
+        padding: 12px 24px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 16px;
+        flex-wrap: wrap;
+        box-shadow: 0 4px 16px rgba(0,0,0,0.2);
+    }
+    .toolbar-btn {
+        border: none;
+        padding: 9px 18px;
+        border-radius: 10px;
+        font-weight: 800;
+        font-size: 13px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+    }
+    .btn-print { background: #4f46e5; color: white; }
+    .btn-print:hover { background: #4338ca; }
+    .btn-close { background: #334155; color: #e2e8f0; }
+    .page-wrap {
+        max-width: 210mm;
+        margin: 20px auto 40px auto;
+        display: flex;
+        flex-direction: column;
+        gap: 22px;
+    }
+    .summary-sheet, .invoice-card {
+        background: white;
+        padding: 14mm 13mm;
+        border-radius: 12px;
+        box-shadow: 0 6px 24px rgba(15, 23, 42, 0.08);
+    }
+    .doc-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        border-bottom: 2px solid #0f172a;
+        padding-bottom: 10px;
+        margin-bottom: 14px;
+    }
+    .brand-block { display: flex; align-items: center; gap: 10px; }
+    .brand-mark {
+        width: 38px; height: 38px; border-radius: 10px;
+        background: #ecfdf5; border: 1.5px solid #10b981;
+        display: flex; align-items: center; justify-content: center; font-size: 18px;
+    }
+    .brand-name { font-size: 16px; font-weight: 900; letter-spacing: 0.5px; color: #0f172a; }
+    .brand-sub { font-size: 11px; color: #64748b; font-weight: 600; }
+    .center-title { text-align: center; margin: 10px 0 14px 0; }
+    .center-title h1 { margin: 0; font-size: 19px; font-weight: 900; color: #0f172a; letter-spacing: 0.3px; }
+    .center-title .sub-badge {
+        display: inline-block; margin-top: 5px; padding: 3px 12px; border-radius: 999px;
+        background: #eef2ff; color: #3730a3; font-weight: 800; font-size: 11.5px;
+    }
+    .kpi-grid {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 10px;
+        margin-bottom: 14px;
+    }
+    .kpi-box {
+        border: 1px solid #cbd5e1;
+        border-radius: 9px;
+        padding: 8px 10px;
+        background: #f8fafc;
+    }
+    .kpi-box.highlight {
+        background: #fff1f2;
+        border-color: #fda4af;
+    }
+    .kpi-label { font-size: 10px; font-weight: 800; color: #64748b; text-transform: uppercase; }
+    .kpi-val { font-size: 14.5px; font-weight: 900; color: #0f172a; margin-top: 2px; }
+    .kpi-box.highlight .kpi-val { color: #e11d48; font-size: 15.5px; }
+    table { width: 100%; border-collapse: collapse; }
+    .sum-table th, .inv-table th {
+        background: #f1f5f9;
+        color: #1e293b;
+        font-weight: 800;
+        font-size: 11px;
+        text-transform: uppercase;
+        padding: 7px 8px;
+        border: 1px solid #cbd5e1;
+        text-align: left;
+    }
+    .sum-table td, .inv-table td {
+        padding: 6.5px 8px;
+        border: 1px solid #cbd5e1;
+        vertical-align: top;
+        font-size: 12px;
+    }
+    .sum-table tfoot td {
+        background: #f8fafc;
+        font-weight: 900;
+        font-size: 12.5px;
+        border-top: 2px solid #0f172a;
+    }
+    .tc { text-align: center !important; }
+    .tr { text-align: right !important; white-space: nowrap; }
+    .muted { color: #64748b; font-size: 11px; }
+    .muted-italic { color: #64748b; font-style: italic; }
+    .paid { color: #059669; font-weight: 700; }
+    .debt { color: #e11d48; font-weight: 800; }
+    .collect-col { width: 130px; }
+    .type-pill {
+        display: inline-block;
+        padding: 1px 7px;
+        border-radius: 999px;
+        font-size: 10.5px;
+        font-weight: 800;
+    }
+    .tag-farm { background: #dcfce7; color: #15803d; }
+    .tag-vua { background: #e0f2fe; color: #0369a1; }
+    .sign-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        margin-top: 22px;
+        text-align: center;
+        page-break-inside: avoid;
+    }
+    .sign-title { font-weight: 800; font-size: 12px; text-transform: uppercase; }
+    .sign-sub { font-size: 11px; color: #64748b; font-style: italic; margin-bottom: 58px; }
+    .inv-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        border-bottom: 2px solid #334155;
+        padding-bottom: 9px;
+        margin-bottom: 10px;
+    }
+    .inv-code-block { text-align: right; }
+    .inv-title { font-size: 14.5px; font-weight: 900; color: #0f172a; }
+    .inv-meta { font-size: 11px; color: #64748b; }
+    .customer-banner {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        background: #f8fafc;
+        border: 1px solid #cbd5e1;
+        border-radius: 8px;
+        padding: 8px 12px;
+        margin-bottom: 10px;
+    }
+    .cust-label { font-size: 10px; font-weight: 800; color: #64748b; letter-spacing: 0.4px; }
+    .cust-name { font-size: 15.5px; font-weight: 900; color: #0f172a; display: flex; align-items: center; gap: 8px; margin-top: 1px; }
+    .cust-period { font-size: 12.5px; font-weight: 700; color: #334155; margin-top: 2px; }
+    .date-cell { color: #475569; font-weight: 600; white-space: nowrap; }
+    .pay-note { font-size: 11px; color: #059669; margin-top: 2px; font-weight: 600; }
+    .old-debt-row td { background: #fffbeb; }
+    .subtotal-row td { background: #eef2ff; padding: 5px 8px; }
+    .subtotal-bar { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; font-size: 11.2px; font-weight: 700; color: #312e81; }
+    .inv-summary-grid {
+        display: grid;
+        grid-template-columns: 1.15fr 0.85fr;
+        gap: 12px;
+        margin-top: 12px;
+        page-break-inside: avoid;
+    }
+    .inv-collect-note {
+        border: 1px dashed #94a3b8;
+        border-radius: 8px;
+        padding: 9px 11px;
+        background: #fcfcfd;
+        font-size: 11.2px;
+        color: #475569;
+    }
+    .dotted-line { margin-top: 6px; }
+    .inv-totals-box {
+        border: 1.5px solid #6366f1;
+        border-radius: 8px;
+        padding: 9px 12px;
+        background: #f5f7ff;
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+    }
+    .tot-row { display: flex; justify-content: space-between; font-size: 12px; color: #334155; }
+    .tot-row.grand-debt {
+        border-top: 1.5px solid #6366f1;
+        padding-top: 6px;
+        margin-top: 2px;
+        font-size: 14px;
+        font-weight: 900;
+        color: #e11d48;
+    }
+    @page { size: A4 portrait; margin: 10mm; }
+    @media print {
+        body { background: white; }
+        .no-print { display: none !important; }
+        .page-wrap { max-width: 100%; margin: 0; gap: 0; display: block; }
+        .summary-sheet, .invoice-card {
+            box-shadow: none;
+            border-radius: 0;
+            padding: 2mm 1mm;
+        }
+        .force-page-break {
+            break-before: page;
+            page-break-before: always;
+        }
+        .compact-break {
+            margin-top: 10mm;
+            padding-top: 6mm;
+            border-top: 2px dashed #94a3b8;
+            break-inside: avoid;
+        }
+        tr { page-break-inside: avoid; }
+    }
+</style>
+</head>
+<body>
+    <div class="toolbar no-print">
+        <div>
+            <div style="font-weight: 800; font-size: 14.5px;">📄 Hồ Sơ Bàn Giao Công Nợ Kế Toán — ${selected.length} khách hàng · Tổng cần thu: <span style="color:#fda4af;">${formatCurrency(sumRemaining)}</span></div>
+            <div style="font-size: 12px; color: #94a3b8;">Mẹo: Bấm nút bên phải rồi chọn máy in hoặc chọn <b>"Save as PDF / Lưu dưới dạng PDF"</b> để tải về 1 file PDF đầy đủ.</div>
+        </div>
+        <div style="display: flex; gap: 10px;">
+            <button class="toolbar-btn btn-print" onclick="window.print()">🖨️ In ngay / Lưu File PDF</button>
+            <button class="toolbar-btn btn-close" onclick="window.close()">✕ Đóng</button>
+        </div>
+    </div>
+
+    <div class="page-wrap">
+        <!-- TRANG 1: BẢNG TỔNG HỢP BÀN GIAO KẾ TOÁN -->
+        <section class="summary-sheet">
+            <div class="doc-header">
+                <div class="brand-block">
+                    <div class="brand-mark">🌿</div>
+                    <div>
+                        <div class="brand-name">THEHARVEST7</div>
+                        <div class="brand-sub">Nông trại hoa cao cấp &amp; Cung cấp vựa</div>
+                    </div>
+                </div>
+                <div style="text-align: right; font-size: 11.5px; color: #475569;">
+                    <div><strong>Mã hồ sơ:</strong> ${docCode}</div>
+                    <div><strong>Ngày xuất:</strong> ${exportTimeStr}</div>
+                </div>
+            </div>
+
+            <div class="center-title">
+                <h1>BẢNG TỔNG HỢP CÔNG NỢ PHẢI THU (BÀN GIAO KẾ TOÁN)</h1>
+                <div class="sub-badge">${meta.typeTitle} · ${escapeHtmlAttr(meta.dateRangeLabel)}</div>
+            </div>
+
+            <div class="kpi-grid">
+                <div class="kpi-box">
+                    <div class="kpi-label">Số khách còn nợ</div>
+                    <div class="kpi-val">${selected.length} khách hàng</div>
+                </div>
+                <div class="kpi-box">
+                    <div class="kpi-label">Tổng số toa nợ</div>
+                    <div class="kpi-val">${sumTx} toa (${formatNumber(sumQty)} bông)</div>
+                </div>
+                <div class="kpi-box">
+                    <div class="kpi-label">Tổng đơn / Đã thu</div>
+                    <div class="kpi-val">${formatCurrency(sumOldDebt + sumExpected)} <span style="font-size:11px; color:#059669;">(-${formatCurrency(sumPaid)})</span></div>
+                </div>
+                <div class="kpi-box highlight">
+                    <div class="kpi-label">Tổng còn phải thu</div>
+                    <div class="kpi-val">${formatCurrency(sumRemaining)}</div>
+                </div>
+            </div>
+
+            <table class="sum-table">
+                <thead>
+                    <tr>
+                        <th class="tc" style="width: 36px;">STT</th>
+                        <th>Khách hàng</th>
+                        <th class="tc" style="width: 58px;">Nhóm</th>
+                        <th class="tc" style="width: 52px;">Số toa</th>
+                        <th class="tc" style="width: 118px;">Kỳ nợ</th>
+                        <th class="tr" style="width: 105px;">Tổng tiền</th>
+                        <th class="tr" style="width: 95px;">Đã thu</th>
+                        <th class="tr" style="width: 112px;">Còn phải thu</th>
+                        <th class="collect-col">Thực thu / Ghi chú</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${summaryRowsHtml}
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <td colspan="3" class="tc">TỔNG CỘNG (${selected.length} KHÁCH)</td>
+                        <td class="tc">${sumTx}</td>
+                        <td></td>
+                        <td class="tr">${formatCurrency(sumOldDebt + sumExpected)}</td>
+                        <td class="tr paid">${formatCurrency(sumPaid)}</td>
+                        <td class="tr debt">${formatCurrency(sumRemaining)}</td>
+                        <td></td>
+                    </tr>
+                </tfoot>
+            </table>
+
+            <div class="sign-grid">
+                <div>
+                    <div class="sign-title">Người lập &amp; Bàn giao</div>
+                    <div class="sign-sub">(Ký, ghi rõ họ tên)</div>
+                </div>
+                <div>
+                    <div class="sign-title">Kế toán nhận thu hồi nợ</div>
+                    <div class="sign-sub">(Ký, ghi rõ họ tên)</div>
+                </div>
+            </div>
+        </section>
+
+        ${detailPagesHtml}
+    </div>
+</body>
+</html>`;
+
+        const blob = new Blob([fullHtml], { type: 'text/html;charset=utf-8' });
+        const blobUrl = URL.createObjectURL(blob);
+        const printWin = window.open(blobUrl, '_blank');
+        if (!printWin) {
+            alert('Trình duyệt đang chặn cửa sổ bật lên (Popup). Vui lòng cho phép mở Popup cho trang này để xem và in bộ hóa đơn A4.');
+            URL.revokeObjectURL(blobUrl);
+        }
+    };
+
+    // 2. XUẤT FILE EXCEL KẾ TOÁN (.XLSX 2 SHEET: TỔNG HỢP + CHI TIẾT, FALLBACK .CSV UTF-8)
+    let sheetJsLoadPromise = null;
+    function ensureSheetJsLoaded() {
+        if (window.XLSX) return Promise.resolve(window.XLSX);
+        if (sheetJsLoadPromise) return sheetJsLoadPromise;
+        sheetJsLoadPromise = new Promise((resolve, reject) => {
+            const s = document.createElement('script');
+            s.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+            s.onload = () => window.XLSX ? resolve(window.XLSX) : reject(new Error('XLSX missing'));
+            s.onerror = () => {
+                sheetJsLoadPromise = null;
+                reject(new Error('Failed to load SheetJS'));
+            };
+            document.head.appendChild(s);
+        });
+        return sheetJsLoadPromise;
+    }
+
+    window.exportBulkDebtExcel = async function () {
+        const selected = getSelectedBulkDebtEntriesOrWarn();
+        if (!selected) return;
+
+        const meta = getBulkDebtFilterTitleMeta();
+        const now = new Date();
+        const dateSlug = `${String(now.getDate()).padStart(2, '0')}-${String(now.getMonth() + 1).padStart(2, '0')}-${now.getFullYear()}`;
+
+        const summaryAoA = [
+            ['BẢNG TỔNG HỢP CÔNG NỢ PHẢI THU (BÀN GIAO KẾ TOÁN) - THEHARVEST7'],
+            [`Đối tượng: ${meta.typeTitle}`, '', '', `Kỳ lọc: ${meta.dateRangeLabel}`, '', '', `Ngày xuất: ${dateSlug}`],
+            [],
+            ['STT', 'Khách Hàng', 'Phân Loại', 'Số Toa Nợ', 'Từ Ngày', 'Đến Ngày', 'Sản Lượng (Bông)', 'Nợ Cũ (VNĐ)', 'Tổng Tiền Đơn (VNĐ)', 'Đã Thanh Toán (VNĐ)', 'Còn Phải Thu (VNĐ)', 'Thực Thu (Kế Toán Điền)', 'Ghi Chú Kế Toán']
+        ];
+
+        let sumTx = 0, sumQty = 0, sumOld = 0, sumExp = 0, sumPaid = 0, sumRem = 0;
+        selected.forEach((e, idx) => {
+            sumTx += e.txCount;
+            sumQty += e.periodQty;
+            sumOld += e.oldDebt;
+            sumExp += e.periodExpected;
+            sumPaid += e.periodPaid;
+            sumRem += e.remainingDebt;
+            summaryAoA.push([
+                idx + 1,
+                e.name,
+                e.typeLabel,
+                e.txCount,
+                e.firstDateStr || '',
+                e.lastDateStr || '',
+                e.periodQty,
+                e.oldDebt,
+                e.periodExpected,
+                e.periodPaid,
+                e.remainingDebt,
+                '',
+                ''
+            ]);
+        });
+
+        summaryAoA.push([
+            '',
+            `TỔNG CỘNG (${selected.length} KHÁCH)`,
+            '',
+            sumTx,
+            '',
+            '',
+            sumQty,
+            sumOld,
+            sumExp,
+            sumPaid,
+            sumRem,
+            '',
+            ''
+        ]);
+
+        const detailAoA = [
+            ['CHI TIẾT TỪNG HÓA ĐƠN CÔNG NỢ - THEHARVEST7'],
+            [`Đối tượng: ${meta.typeTitle} · Ngày xuất: ${dateSlug}`],
+            [],
+            ['STT Khách', 'Khách Hàng', 'Phân Loại', 'Ngày Giao Dịch', 'Chi Tiết Mặt Hàng', 'Sản Lượng (Bông)', 'Thành Tiền Ngày (VNĐ)', 'Đã Thu Trong Ngày (VNĐ)', 'Ghi Chú / Lý Do Thu', 'Còn Nợ Ngày (VNĐ)']
+        ];
+
+        selected.forEach((e, idx) => {
+            if (e.oldDebt !== 0) {
+                detailAoA.push([idx + 1, e.name, e.typeLabel, 'Kỳ trước', 'Nợ cũ chuyển sang', 0, e.oldDebt, 0, '', e.oldDebt]);
+            }
+            e.filteredTx.forEach(t => {
+                const desc = formatTransactionSummaryForBulk(t, e.isVua) || 'Thu tiền / Cấn trừ công nợ';
+                const payNotes = (t.paymentItems || []).map(p => p.note).filter(Boolean).join('; ');
+                const dayNet = (t.totalExpected || 0) - (t.paid || 0);
+                detailAoA.push([
+                    idx + 1,
+                    e.name,
+                    e.typeLabel,
+                    t.dateStr,
+                    desc,
+                    t.totalQty || 0,
+                    t.totalExpected || 0,
+                    t.paid || 0,
+                    payNotes,
+                    dayNet
+                ]);
+            });
+        });
+
+        try {
+            const XLSX = await ensureSheetJsLoaded();
+            const wb = XLSX.utils.book_new();
+
+            const wsSummary = XLSX.utils.aoa_to_sheet(summaryAoA);
+            wsSummary['!cols'] = [
+                { wch: 6 }, { wch: 24 }, { wch: 11 }, { wch: 11 }, { wch: 12 }, { wch: 12 },
+                { wch: 16 }, { wch: 15 }, { wch: 18 }, { wch: 18 }, { wch: 18 }, { wch: 20 }, { wch: 24 }
+            ];
+            XLSX.utils.book_append_sheet(wb, wsSummary, 'Tong_Hop_Cong_No');
+
+            const wsDetail = XLSX.utils.aoa_to_sheet(detailAoA);
+            wsDetail['!cols'] = [
+                { wch: 10 }, { wch: 24 }, { wch: 11 }, { wch: 14 }, { wch: 42 },
+                { wch: 16 }, { wch: 18 }, { wch: 18 }, { wch: 26 }, { wch: 18 }
+            ];
+            XLSX.utils.book_append_sheet(wb, wsDetail, 'Chi_Tiet_Tung_Toa');
+
+            XLSX.writeFile(wb, `CongNo_KeToan_${meta.typeSlug}_${dateSlug}.xlsx`);
+            if (typeof showToast === 'function') {
+                showToast(`Đã tải file Excel công nợ (${selected.length} khách)!`, 'success');
+            }
+        } catch (err) {
+            console.warn('SheetJS offline fallback to CSV:', err);
+            const csvEscape = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+            const allRows = [...summaryAoA, [], ['========================================'], [], ...detailAoA];
+            const csvContent = '\uFEFF' + allRows.map(r => r.map(csvEscape).join(',')).join('\r\n');
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `CongNo_KeToan_${meta.typeSlug}_${dateSlug}.csv`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+    };
+
+    // 3. COPY TEXT TỔNG HỢP HOẶC CHI TIẾT TẤT CẢ TOA GỬI ZALO CHO KẾ TOÁN
+    window.exportBulkDebtZalo = function (mode) {
+        const selected = getSelectedBulkDebtEntriesOrWarn();
+        if (!selected) return;
+
+        const meta = getBulkDebtFilterTitleMeta();
+        const todayVN = getTodayStr();
+        const totalTx = selected.reduce((s, e) => s + e.txCount, 0);
+        const totalRemaining = selected.reduce((s, e) => s + e.remainingDebt, 0);
+
+        const out = [];
+        if (mode === 'summary') {
+            out.push('📋 BẢNG TỔNG HỢP CÔNG NỢ BÀN GIAO KẾ TOÁN');
+            out.push(`🏷️ Đối tượng: ${meta.typeTitle}`);
+            out.push(`🗓️ Ngày lập: ${todayVN} (${meta.dateRangeLabel})`);
+            out.push('──────────────────────────');
+            selected.forEach((e, idx) => {
+                const rangeStr = e.firstDateStr && e.lastDateStr
+                    ? (e.firstDateStr === e.lastDateStr ? e.firstDateStr : `${e.firstDateStr}→${e.lastDateStr}`)
+                    : '';
+                out.push(`${idx + 1}. ${e.name} [${e.typeLabel}]: ${formatCurrency(e.remainingDebt)} (${e.txCount} toa${rangeStr ? ' · ' + rangeStr : ''})`);
+            });
+            out.push('──────────────────────────');
+            out.push(`👥 Tổng số khách: ${selected.length} khách (${totalTx} toa)`);
+            out.push(`💰 TỔNG CẦN THU: ${formatCurrency(totalRemaining)}`);
+        } else {
+            out.push('📑 CHI TIẾT TOÀN BỘ HÓA ĐƠN CÔNG NỢ (GỬI KẾ TOÁN)');
+            out.push(`🏷️ Đối tượng: ${meta.typeTitle} · ${selected.length} khách · Tổng nợ: ${formatCurrency(totalRemaining)}`);
+            out.push(`🗓️ Ngày xuất: ${todayVN}`);
+            out.push('══════════════════════════\n');
+
+            selected.forEach((e, idx) => {
+                const divider = '--------------------------';
+                out.push(`[${idx + 1}/${selected.length}] 👤 ${e.name} (${e.typeLabel})`);
+                out.push(divider);
+                if (e.oldDebt !== 0) {
+                    out.push(`📌 Nợ cũ kỳ trước: ${formatCurrency(e.oldDebt)}`);
+                }
+                e.filteredTx.forEach(t => {
+                    const shortDate = formatShortDateYY(t.dateStr);
+                    const paymentItems = t.paymentItems || [];
+                    const formatPaidLines = () => {
+                        if (paymentItems.length > 0) {
+                            return paymentItems.map(p => {
+                                const reason = (p.note || '').trim();
+                                return reason
+                                    ? `✅ Đã thu: ${formatCurrency(p.amount)} (${reason})`
+                                    : `✅ Đã thu: ${formatCurrency(p.amount)}`;
+                            });
+                        }
+                        if (t.paid > 0) return [`✅ Đã thu: ${formatCurrency(t.paid)}`];
+                        return [];
+                    };
+
+                    out.push(`🗓️ Ngày ${shortDate}:`);
+                    const lines = (t.lines || []).filter(l => l.qty > 0);
+                    if (lines.length > 0) {
+                        lines.forEach(l => {
+                            if (e.isVua) {
+                                out.push(`  - ${l.qty} ${l.flowerType}`);
+                            } else {
+                                const priceVal = l.price || 0;
+                                const shortPrice = priceVal >= 1000
+                                    ? (priceVal / 1000).toLocaleString('en-US', { maximumFractionDigits: 1 }) + 'k'
+                                    : priceVal + ' ₫';
+                                const lineTotal = l.dtBong || (l.qty * priceVal);
+                                out.push(`  - ${l.qty} ${l.flowerType} x ${shortPrice} = ${formatCurrency(lineTotal)}`);
+                            }
+                        });
+                        out.push(`Tổng ngày ${shortDate}: ${formatCurrency(t.totalExpected)}`);
+                    }
+                    formatPaidLines().forEach(pl => out.push(pl));
+                    out.push('');
+                });
+                out.push(divider);
+                out.push(`Tổng tiền đơn: ${formatCurrency(e.periodExpected)}`);
+                if (e.periodPaid > 0) out.push(`Đã thanh toán: ${formatCurrency(e.periodPaid)}`);
+                out.push(`🔴 CÒN NỢ (${e.name}): ${formatCurrency(e.remainingDebt)}`);
+                out.push('══════════════════════════\n');
+            });
+
+            out.push(`💰 TỔNG CỘNG CẦN THU (${selected.length} KHÁCH): ${formatCurrency(totalRemaining)}`);
+        }
+
+        const textModal = document.getElementById('export-text-modal');
+        if (!textModal) return;
+        const titleEl = document.getElementById('export-text-title');
+        const descEl = document.getElementById('export-text-desc');
+        const contentEl = document.getElementById('export-text-content');
+
+        if (titleEl) {
+            titleEl.innerText = mode === 'summary'
+                ? 'Bảng Tổng Hợp Công Nợ (Gửi Zalo Kế Toán)'
+                : 'Chi Tiết Toàn Bộ Hóa Đơn Nợ (Gửi Zalo)';
+        }
+        if (descEl) {
+            descEl.innerHTML = mode === 'summary'
+                ? `Danh sách tổng hợp <b>${selected.length} khách nợ</b> (${meta.typeTitle}) với tổng số tiền cần thu <b>${formatCurrency(totalRemaining)}</b>. Bấm <b>Sao chép</b> để gửi nhanh qua Zalo cho kế toán:`
+                : `Chi tiết từng toa của toàn bộ <b>${selected.length} khách nợ</b> (${totalTx} toa). Kế toán có thể dùng bản này để đối chiếu hoặc tách gửi Zalo cho từng khách:`;
+        }
+        if (contentEl) {
+            contentEl.value = out.join('\n');
+        }
+        textModal.style.display = 'flex';
+    };
 
     // ═══════════════════════════════════════════
     //  AUDIT LỊCH SỬ ĐÃ THU (CÁC KHOẢN PHẢI THU)
