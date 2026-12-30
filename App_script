@@ -89,6 +89,50 @@ function getUsersFromConfig(config) {
 }
 
 function doPost(e) {
+    let lock = null;
+    let hasLock = false;
+    let clientId = "";
+    let isReadOnly = false;
+    try {
+        const params = JSON.parse((e && e.postData && e.postData.contents) ? e.postData.contents : "{}");
+        const action = String(params.action || "");
+        clientId = String(params._clientId || "").trim();
+        isReadOnly = (action === "login" || action.indexOf("get_") === 0);
+
+        if (!isReadOnly) {
+            lock = LockService.getScriptLock();
+            lock.waitLock(30000);
+            hasLock = true;
+
+            if (clientId) {
+                const cache = CacheService.getScriptCache();
+                if (cache.get("cid_" + clientId) === "1") {
+                    return returnJson({ "status": "success", "deduplicated": true });
+                }
+            }
+        }
+
+        const output = _doPostCore(e);
+
+        if (!isReadOnly && clientId && output && typeof output.getContent === "function") {
+            try {
+                const parsedOut = JSON.parse(output.getContent());
+                if (parsedOut && parsedOut.status === "success") {
+                    CacheService.getScriptCache().put("cid_" + clientId, "1", 600);
+                }
+            } catch (_) {}
+        }
+        return output;
+    } catch (err) {
+        return returnJson({ "status": "error", "message": err.toString() });
+    } finally {
+        if (hasLock && lock) {
+            try { lock.releaseLock(); } catch (_) {}
+        }
+    }
+}
+
+function _doPostCore(e) {
     try {
         const params = JSON.parse(e.postData.contents);
         const action = params.action;

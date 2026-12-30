@@ -16572,41 +16572,130 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     let isProcessingQueue = false;
+    let _appSyncRetryTimer = null;
+    const UNIFIED_QUEUE_KEY = 'harvest_sync_queue';
+    const UNIFIED_LOCK_KEY = 'harvest_sync_running';
 
-    // ── Multi-tab sync guard ─────────────────────────────────────────────────
+    // Tự động gộp các mục còn sót từ mobile_sync_queue (nếu có) sang hàng chờ chung
+    function migrateLegacyMobileQueue() {
+        try {
+            const legacy = JSON.parse(localStorage.getItem('mobile_sync_queue') || '[]');
+            if (Array.isArray(legacy) && legacy.length > 0) {
+                const unified = JSON.parse(localStorage.getItem(UNIFIED_QUEUE_KEY) || '[]');
+                const existingIds = new Set(unified.map(x => x.clientId || x.id).filter(Boolean));
+                legacy.forEach(m => {
+                    const cid = m.clientId || m.id || ('MIG_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6));
+                    if (!existingIds.has(cid)) {
+                        unified.push({
+                            clientId: cid,
+                            action: (m.payload && m.payload.action) || m.action || 'add',
+                            payload: m.payload || m,
+                            tempRowIds: m.tempRowIds || [],
+                            createdAt: m.createdAt || Date.now(),
+                            retryCount: m.retryCount || 0
+                        });
+                        existingIds.add(cid);
+                    }
+                });
+                unified.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+                localStorage.setItem(UNIFIED_QUEUE_KEY, JSON.stringify(unified));
+                localStorage.removeItem('mobile_sync_queue');
+            }
+        } catch (e) { console.warn('Queue migration warning:', e); }
+    }
+    migrateLegacyMobileQueue();
+
+    function buildQueuePostBody(item) {
+        const cid = item.clientId || item.id || ('CID_' + Date.now());
+        const tok = getToken();
+        if (item.action === 'add' && item.payload) {
+            return { ...item.payload, _clientId: cid, token: tok };
+        }
+        if (item.action === 'add_expense') {
+            return { action: 'add_expense', data: item.data || (item.payload ? item.payload.data : {}), _clientId: cid, token: tok };
+        }
+        if (item.action === 'delete') {
+            return { action: 'deleteByRow', rowNumber: item.rowNumber, context: item.context, _clientId: cid, token: tok };
+        }
+        if (item.action === 'delete_by_ref') {
+            return { action: 'deleteByRef', refTag: item.refTag, _clientId: cid, token: tok };
+        }
+        if (item.action === 'update') {
+            return { action: 'update', rowNumber: item.rowNumber, updates: item.updates, _clientId: cid, token: tok };
+        }
+        if (item.payload && typeof item.payload === 'object') {
+            return { ...item.payload, _clientId: cid, token: tok };
+        }
+        if (item.action) {
+            return { ...item, _clientId: cid, token: tok };
+        }
+        return null;
+    }
+
+    // ── Multi-tab & Web/Mobile shared sync guard ─────────────────────────────
     const _appSyncChannel = typeof BroadcastChannel !== 'undefined'
         ? new BroadcastChannel('harvest_sync_lock') : null;
     if (_appSyncChannel) {
         _appSyncChannel.onmessage = (e) => {
-            if (e.data === 'sync_started') isProcessingQueue = true;
-            if (e.data === 'sync_done') { isProcessingQueue = false; updateConnectionStatus(); }
+            if (e.data === 'sync_started') {
+                updateConnectionStatus();
+            }
+            if (e.data === 'sync_done' || e.data === 'sync_progress') {
+                updateConnectionStatus();
+                if (e.data === 'sync_done') {
+                    const rem = JSON.parse(localStorage.getItem(UNIFIED_QUEUE_KEY) || '[]');
+                    if (rem.length > 0 && navigator.onLine) {
+                        setTimeout(() => processSyncQueue(), 300);
+                    }
+                }
+            }
         };
     }
+    window.addEventListener('storage', (ev) => {
+        if (ev.key === UNIFIED_QUEUE_KEY) {
+            updateConnectionStatus();
+        }
+    });
+    window.addEventListener('online', () => {
+        clearTimeout(_appSyncRetryTimer);
+        processSyncQueue();
+    });
     // ────────────────────────────────────────────────────────────────────────
 
     async function processSyncQueue() {
+        migrateLegacyMobileQueue();
         if (!navigator.onLine) {
             updateConnectionStatus();
             return;
         }
 
-        // ── localStorage lock: prevent multi-tab race (10 s TTL) ───────────
-        const _lockKey = 'harvest_sync_running';
-        const _lockTs = parseInt(localStorage.getItem(_lockKey) || '0');
-        if (Date.now() - _lockTs < 10000) return; // Another tab is syncing
-        localStorage.setItem(_lockKey, String(Date.now()));
-        if (_appSyncChannel) _appSyncChannel.postMessage('sync_started');
-        // ───────────────────────────────────────────────────────────────────
+        // ── localStorage lock: chỉ 1 tab (Web hoặc Mobile) xử lý queue tại 1 thời điểm (TTL 15s) ──
+        const _lockTs = parseInt(localStorage.getItem(UNIFIED_LOCK_KEY) || '0', 10);
+        if (Date.now() - _lockTs < 15000) return;
+        if (isProcessingQueue) return;
 
-        if (isProcessingQueue) { localStorage.removeItem(_lockKey); return; }
+        let initialQ = JSON.parse(localStorage.getItem(UNIFIED_QUEUE_KEY) || '[]');
+        if (initialQ.length === 0) {
+            updateConnectionStatus();
+            return;
+        }
+
         isProcessingQueue = true;
+        localStorage.setItem(UNIFIED_LOCK_KEY, String(Date.now()));
+        if (_appSyncChannel) _appSyncChannel.postMessage('sync_started');
+
+        let syncedAny = false;
+        let stoppedDueToError = false;
 
         try {
             updateConnectionStatus();
+            // STRICT FIFO ONE-BY-ONE: Luôn xử lý từng mục theo đúng thứ tự queue[0] -> queue[1] -> ...
             while (navigator.onLine) {
-                // Read queue from localStorage at each iteration to ensure we pick up newly added items
-                let queue = JSON.parse(localStorage.getItem('harvest_sync_queue') || '[]');
+                let queue = JSON.parse(localStorage.getItem(UNIFIED_QUEUE_KEY) || '[]');
                 if (queue.length === 0) break;
+
+                // Gia hạn lock trước mỗi mục để tab khác không chen ngang
+                localStorage.setItem(UNIFIED_LOCK_KEY, String(Date.now()));
 
                 const indicator = document.getElementById('conn-status-indicator');
                 if (indicator) {
@@ -16619,88 +16708,27 @@ document.addEventListener("DOMContentLoaded", () => {
                         loader.style.display = 'inline-block';
                         loader.style.color = '#f59e0b';
                     }
-                    if (text) text.innerText = `Đang đồng bộ... (${queue.length} dòng)`;
-                }
-
-                // FAST BATCH PATH: Gom tối đa 40 dòng add / add_expense liên tiếp vào 1 request batchAdd duy nhất
-                const batchable = [];
-                for (let bi = 0; bi < queue.length && batchable.length < 40; bi++) {
-                    const qItem = queue[bi];
-                    if (qItem && (qItem.action === 'add' || qItem.action === 'add_expense')) {
-                        batchable.push(qItem);
-                    } else {
-                        break;
-                    }
-                }
-
-                if (batchable.length >= 2) {
-                    let batchDone = false;
-                    try {
-                        const batchItemsPayload = batchable.map(qItem => ({
-                            action: qItem.action,
-                            data: qItem.action === 'add_expense'
-                                ? (qItem.data || (qItem.payload ? qItem.payload.data : {}))
-                                : ((qItem.payload && qItem.payload.data) ? qItem.payload.data : (qItem.data || {}))
-                        }));
-                        const bRes = await fetch(CONFIG.WEB_APP_URL, {
-                            method: "POST",
-                            body: JSON.stringify({ action: "batchAdd", items: batchItemsPayload, token: getToken() }),
-                            headers: { "Content-Type": "text/plain;charset=utf-8" }
-                        });
-                        const bJson = await bRes.json();
-                        if (bJson && bJson.status === "success") {
-                            batchDone = true;
-                            const syncedIds = new Set(batchable.map(x => x.clientId).filter(Boolean));
-                            let uq = JSON.parse(localStorage.getItem('harvest_sync_queue') || '[]');
-                            if (syncedIds.size === batchable.length) {
-                                uq = uq.filter(x => !syncedIds.has(x.clientId));
-                            } else {
-                                uq = uq.slice(batchable.length);
-                            }
-                            localStorage.setItem('harvest_sync_queue', JSON.stringify(uq));
-                            continue;
-                        }
-                    } catch (bErr) {
-                        console.warn("batchAdd fallback to single-item sync:", bErr);
-                    }
-                    if (batchDone) continue;
+                    if (text) text.innerText = `Đang đồng bộ... (${queue.length} mục)`;
                 }
 
                 const item = queue[0];
+                const itemId = item.clientId || item.id || null;
                 let success = false;
-                let response = null;
+                let errMsg = '';
 
                 try {
-                    let postBody = null;
-                    if (item.action === 'add') {
-                        postBody = { ...item.payload, token: getToken() };
-                    } else if (item.action === 'add_expense') {
-                        postBody = { action: "add_expense", data: item.data || (item.payload ? item.payload.data : {}), token: getToken() };
-                    } else if (item.action === 'delete') {
-                        postBody = { action: "deleteByRow", rowNumber: item.rowNumber, context: item.context, token: getToken() };
-                    } else if (item.action === 'delete_by_ref') {
-                        postBody = { action: "deleteByRef", refTag: item.refTag, token: getToken() };
-                    } else if (item.action === 'update') {
-                        postBody = { action: "update", rowNumber: item.rowNumber, updates: item.updates, token: getToken() };
-                    } else if (item.payload) {
-                        postBody = { ...item.payload, token: getToken() };
-                    } else if (item.action) {
-                        postBody = { ...item, token: getToken() };
-                    }
-
+                    const postBody = buildQueuePostBody(item);
                     if (postBody) {
-                        response = await fetch(CONFIG.WEB_APP_URL, {
+                        const response = await fetch(CONFIG.WEB_APP_URL, {
                             method: "POST",
                             body: JSON.stringify(postBody),
                             headers: { "Content-Type": "text/plain;charset=utf-8" }
                         });
-                    }
-
-                    if (response) {
                         const result = await response.json();
-                        if (result.status === "success") {
+                        if (result && result.status === "success") {
                             success = true;
-                        } else if (item.action === 'batchUndo' && String(result.message || '').toLowerCase().includes('unknown')) {
+                        } else if (item.action === 'batchUndo' && String(result?.message || '').toLowerCase().includes('unknown')) {
+                            // Fallback cho Apps Script cũ chưa deploy batchUndo
                             const p = item.payload || {};
                             const restoreRows = Array.isArray(p.restoreRows) ? p.restoreRows : [];
                             for (const rr of restoreRows) {
@@ -16725,54 +16753,68 @@ document.addEventListener("DOMContentLoaded", () => {
                             }
                             success = true;
                         } else {
-                            console.error("Failed to sync item:", result.message);
+                            errMsg = (result && result.message) ? result.message : 'Server không trả về success';
                         }
+                    } else {
+                        success = true;
                     }
                 } catch (err) {
-                    console.error("Network error during queue sync:", err);
+                    errMsg = err && err.message ? err.message : 'Lỗi kết nối mạng';
+                    console.warn('[SyncQueue FIFO] Tạm dừng do lỗi mạng/server, sẽ tự thử lại:', errMsg);
                 }
 
-                // ALWAYS remove item from queue after processing attempt (success OR failure)
-                // to enforce strict single-sync guarantee and prevent duplicate writes on retry
-                let updatedQueue = JSON.parse(localStorage.getItem('harvest_sync_queue') || '[]');
-                if (updatedQueue.length > 0) {
-                    const first = updatedQueue[0];
-                    if ((item.clientId && first.clientId === item.clientId) ||
-                        (item.rowNumber && first.rowNumber === item.rowNumber)) {
-                        updatedQueue.shift();
-                    } else {
-                        updatedQueue = updatedQueue.filter(x => {
-                            if (item.clientId && x.clientId === item.clientId) return false;
-                            if (item.rowNumber && x.rowNumber === item.rowNumber) return false;
-                            return true;
-                        });
+                if (success) {
+                    syncedAny = true;
+                    let updatedQueue = JSON.parse(localStorage.getItem(UNIFIED_QUEUE_KEY) || '[]');
+                    if (updatedQueue.length > 0) {
+                        const first = updatedQueue[0];
+                        const firstId = first.clientId || first.id || null;
+                        if ((itemId && firstId === itemId) || (!itemId && first.rowNumber === item.rowNumber)) {
+                            updatedQueue.shift();
+                        } else if (itemId) {
+                            updatedQueue = updatedQueue.filter(x => (x.clientId || x.id) !== itemId);
+                        } else {
+                            updatedQueue.shift();
+                        }
+                        localStorage.setItem(UNIFIED_QUEUE_KEY, JSON.stringify(updatedQueue));
                     }
-                    localStorage.setItem('harvest_sync_queue', JSON.stringify(updatedQueue));
-                }
-
-                if (!success) {
-                    console.warn("Item sync failed or encountered error. Removed from queue to prevent duplicate writes on retry.");
-                    const errMsg = (response && response.message) ? response.message : "Không thể phản hồi từ server";
-                    showToast(`Đồng bộ 1 mục không thành công (${errMsg}). Đã loại khỏi hàng chờ để tránh trùng dữ liệu.`, "warning");
+                    if (_appSyncChannel) _appSyncChannel.postMessage('sync_progress');
+                } else {
+                    // KHÔNG XÓA MỤC LỖI — giữ nguyên ở đầu hàng chờ để đảm bảo FIFO & không mất dữ liệu!
+                    stoppedDueToError = true;
+                    let updatedQueue = JSON.parse(localStorage.getItem(UNIFIED_QUEUE_KEY) || '[]');
+                    if (updatedQueue.length > 0) {
+                        updatedQueue[0].retryCount = (updatedQueue[0].retryCount || 0) + 1;
+                        updatedQueue[0].lastError = errMsg;
+                        localStorage.setItem(UNIFIED_QUEUE_KEY, JSON.stringify(updatedQueue));
+                        if (updatedQueue[0].retryCount >= 6) {
+                            showToast(`Mục đầu hàng chờ gặp lỗi sau ${updatedQueue[0].retryCount} lần thử (${errMsg}). Hệ thống vẫn giữ dữ liệu để không bị mất.`, "warning");
+                        }
+                    }
+                    break;
                 }
             }
 
-            // Trigger sync refresh if queue is cleared
-            let checkQueue = JSON.parse(localStorage.getItem('harvest_sync_queue') || '[]');
-            if (checkQueue.length === 0) {
-                showToast("Đồng bộ dữ liệu Farm lên Cloud hoàn tất!", "success");
+            let checkQueue = JSON.parse(localStorage.getItem(UNIFIED_QUEUE_KEY) || '[]');
+            if (checkQueue.length === 0 && syncedAny) {
+                showToast("Đồng bộ dữ liệu lên Cloud hoàn tất!", "success");
                 const syncBtn = document.getElementById('sync-gsheet-btn');
                 if (syncBtn) {
                     syncBtn.click();
-                } else {
+                } else if (typeof syncData === 'function') {
                     syncData();
                 }
+            } else if (checkQueue.length > 0 && stoppedDueToError && navigator.onLine) {
+                const retryCount = checkQueue[0].retryCount || 1;
+                const delayMs = Math.min(2000 * Math.pow(2, Math.min(retryCount - 1, 4)), 30000);
+                clearTimeout(_appSyncRetryTimer);
+                _appSyncRetryTimer = setTimeout(() => processSyncQueue(), delayMs);
             }
         } catch (e) {
             console.error("Queue sync error:", e);
         } finally {
             isProcessingQueue = false;
-            localStorage.removeItem(_lockKey);
+            localStorage.removeItem(UNIFIED_LOCK_KEY);
             if (_appSyncChannel) _appSyncChannel.postMessage('sync_done');
             updateConnectionStatus();
         }
