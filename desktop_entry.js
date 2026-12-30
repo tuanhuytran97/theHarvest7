@@ -458,11 +458,6 @@
         } else if (farmBatchItems.length === 1) {
             queue.push({ action: 'add', payload: { action: 'add', data: farmBatchItems[0].data }, clientId: timestampId + '_0' });
         }
-        if (vuaBatchItems.length >= 2) {
-            queue.push({ action: 'batchAdd', payload: { action: 'batchAdd', items: vuaBatchItems }, clientId: timestampId });
-        } else if (vuaBatchItems.length === 1) {
-            queue.push({ action: 'add', payload: { action: 'add', data: vuaBatchItems[0].data }, clientId: timestampId + '_0' });
-        }
         localStorage.setItem('harvest_sync_queue', JSON.stringify(queue));
 
         // UI Updates
@@ -1041,6 +1036,11 @@
             }
         }
 
+        if (vuaBatchItems.length >= 2) {
+            queue.push({ action: 'batchAdd', payload: { action: 'batchAdd', items: vuaBatchItems }, clientId: timestampId });
+        } else if (vuaBatchItems.length === 1) {
+            queue.push({ action: 'add', payload: { action: 'add', data: vuaBatchItems[0].data }, clientId: timestampId + '_0' });
+        }
         localStorage.setItem('harvest_sync_queue', JSON.stringify(queue));
 
         // UI Updates
