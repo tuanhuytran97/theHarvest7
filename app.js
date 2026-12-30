@@ -16678,54 +16678,158 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     let cachedUpdateHistoryLogs = [];
+    let selectedHistoryKeys = new Set();
+
+    function getHistoryItemKey(r) {
+        return r.clientId ? ('cid:' + r.clientId) : ('ts:' + (Number(r.timestamp) || 0) + '|' + (r.timeStr || ''));
+    }
+
+    function getFilteredHistoryRows() {
+        const q = normalizeSearchText(document.getElementById('update-history-search')?.value || '');
+        return (cachedUpdateHistoryLogs || []).filter(r => {
+            if (!q) return true;
+            return normalizeSearchText(`${r.timeStr} ${r.user} ${r.action} ${r.target} ${r.detail}`).includes(q);
+        });
+    }
+
+    function updateHistorySelectionUI() {
+        const rows = getFilteredHistoryRows();
+        const totalEl = document.getElementById('history-total-count');
+        const selBtn = document.getElementById('btn-delete-selected-history');
+        const selCountEl = document.getElementById('history-selected-count');
+        const chkAll = document.getElementById('chk-history-select-all');
+
+        const selectedInView = rows.filter(r => selectedHistoryKeys.has(getHistoryItemKey(r))).length;
+        if (totalEl) totalEl.textContent = String(rows.length);
+        if (selCountEl) selCountEl.textContent = String(selectedHistoryKeys.size);
+        if (selBtn) selBtn.style.display = selectedHistoryKeys.size > 0 ? 'inline-flex' : 'none';
+        if (chkAll) {
+            chkAll.checked = rows.length > 0 && selectedInView === rows.length;
+            chkAll.indeterminate = selectedInView > 0 && selectedInView < rows.length;
+        }
+    }
+
+    window.toggleUpdateHistoryItem = function (key, checked) {
+        if (checked) selectedHistoryKeys.add(key);
+        else selectedHistoryKeys.delete(key);
+        updateHistorySelectionUI();
+    };
+
+    window.toggleSelectAllUpdateHistory = function (checked) {
+        const rows = getFilteredHistoryRows();
+        rows.forEach(r => {
+            const k = getHistoryItemKey(r);
+            if (checked) selectedHistoryKeys.add(k);
+            else selectedHistoryKeys.delete(k);
+        });
+        window.renderUpdateHistoryList();
+    };
+
+    window.deleteSelectedUpdateHistory = function () {
+        if (selectedHistoryKeys.size === 0) return;
+        const count = selectedHistoryKeys.size;
+        if (!confirm(`Xác nhận xóa ${count} mục lịch sử đã chọn?`)) return;
+
+        const targets = [];
+        cachedUpdateHistoryLogs = (cachedUpdateHistoryLogs || []).filter(r => {
+            const k = getHistoryItemKey(r);
+            if (selectedHistoryKeys.has(k)) {
+                targets.push({ clientId: r.clientId || '', timestamp: Number(r.timestamp) || 0, timeStr: r.timeStr || '' });
+                return false;
+            }
+            return true;
+        });
+        selectedHistoryKeys.clear();
+        localStorage.setItem(LOCAL_HISTORY_7D_KEY, JSON.stringify(cachedUpdateHistoryLogs.slice(0, 500)));
+        window.renderUpdateHistoryList();
+        showToast(`Đã xóa ${count} mục lịch sử — Đang đồng bộ lên Sheet!`, 'success');
+
+        if (isConfigured() && navigator.onLine) {
+            enqueueDebtBgAction('delete_update_history', {
+                action: 'delete_update_history',
+                mode: 'selected',
+                targets: targets
+            });
+        }
+    };
+
+    window.clearAllUpdateHistory = function () {
+        if ((cachedUpdateHistoryLogs || []).length === 0) {
+            showToast('Lịch sử đang trống.', 'info');
+            return;
+        }
+        if (!confirm(`Xác nhận XÓA TẤT CẢ ${cachedUpdateHistoryLogs.length} mục lịch sử cập nhật 7 ngày?`)) return;
+
+        cachedUpdateHistoryLogs = [];
+        selectedHistoryKeys.clear();
+        localStorage.setItem(LOCAL_HISTORY_7D_KEY, '[]');
+        window.renderUpdateHistoryList();
+        showToast('Đã xóa toàn bộ lịch sử 7 ngày — Đang đồng bộ lên Sheet!', 'success');
+
+        if (isConfigured() && navigator.onLine) {
+            enqueueDebtBgAction('delete_update_history', {
+                action: 'delete_update_history',
+                mode: 'all'
+            });
+        }
+    };
 
     window.renderUpdateHistoryList = function () {
         const listEl = document.getElementById('update-history-list');
         if (!listEl) return;
-        const q = normalizeSearchText(document.getElementById('update-history-search')?.value || '');
-        const rows = (cachedUpdateHistoryLogs || []).filter(r => {
-            if (!q) return true;
-            return normalizeSearchText(`${r.timeStr} ${r.user} ${r.action} ${r.target} ${r.detail}`).includes(q);
-        });
+        const rows = getFilteredHistoryRows();
+        updateHistorySelectionUI();
+
         if (rows.length === 0) {
             listEl.innerHTML = '<div style="text-align:center; padding:2.2rem 1rem; color:#64748b; font-weight:600;">Chưa có lịch sử cập nhật nào trong 7 ngày gần nhất.</div>';
             return;
         }
         listEl.innerHTML = rows.map(r => {
+            const k = getHistoryItemKey(r);
+            const checked = selectedHistoryKeys.has(k);
+            const safeKey = escapeHtmlAttr(k);
             const act = String(r.action || '');
             let badgeBg = '#eef2ff', badgeColor = '#4338ca';
             if (act.includes('Xóa') || act.includes('Hoàn tác')) { badgeBg = '#fff1f2'; badgeColor = '#be123c'; }
             else if (act.includes('Thêm')) { badgeBg = '#ecfdf5'; badgeColor = '#047857'; }
             else if (act.includes('Chốt') || act.includes('Thu') || act.includes('Gạch')) { badgeBg = '#f0f9ff'; badgeColor = '#0369a1'; }
             return `
-                <div style="border:1px solid #e2e8f0; border-radius:12px; padding:10px 14px; background:#f8fafc; display:flex; flex-direction:column; gap:4px;">
-                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-                        <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
-                            <span style="font-size:0.72rem; font-weight:800; padding:2px 9px; border-radius:999px; background:${badgeBg}; color:${badgeColor};">${escapeHtmlAttr(act)}</span>
-                            ${r.target ? `<span style="font-weight:800; font-size:0.86rem; color:#0f172a;">${escapeHtmlAttr(r.target)}</span>` : ''}
+                <div style="border:1px solid ${checked ? '#a5b4fc' : '#e2e8f0'}; border-radius:12px; padding:10px 14px; background:${checked ? '#f5f3ff' : '#f8fafc'}; display:flex; align-items:flex-start; gap:10px; transition:all 0.15s;">
+                    <input type="checkbox" data-hkey="${safeKey}" ${checked ? 'checked' : ''}
+                        onchange="toggleUpdateHistoryItem(this.getAttribute('data-hkey'), this.checked)"
+                        style="width:16px; height:16px; margin-top:3px; accent-color:#4f46e5; cursor:pointer; flex-shrink:0;">
+                    <div style="flex:1; min-width:0; display:flex; flex-direction:column; gap:4px;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                            <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
+                                <span style="font-size:0.72rem; font-weight:800; padding:2px 9px; border-radius:999px; background:${badgeBg}; color:${badgeColor};">${escapeHtmlAttr(act)}</span>
+                                ${r.target ? `<span style="font-weight:800; font-size:0.86rem; color:#0f172a;">${escapeHtmlAttr(r.target)}</span>` : ''}
+                            </div>
+                            <div style="font-size:0.74rem; color:#64748b; font-weight:700;">
+                                👤 ${escapeHtmlAttr(r.user || 'Hệ thống')} · 🕒 ${escapeHtmlAttr(r.timeStr || '')}
+                            </div>
                         </div>
-                        <div style="font-size:0.74rem; color:#64748b; font-weight:700;">
-                            👤 ${escapeHtmlAttr(r.user || 'Hệ thống')} · 🕒 ${escapeHtmlAttr(r.timeStr || '')}
-                        </div>
+                        ${r.detail ? `<div style="font-size:0.8rem; color:#475569; font-weight:500; word-break:break-word;">${escapeHtmlAttr(r.detail)}</div>` : ''}
                     </div>
-                    ${r.detail ? `<div style="font-size:0.8rem; color:#475569; font-weight:500; word-break:break-word;">${escapeHtmlAttr(r.detail)}</div>` : ''}
                 </div>`;
         }).join('');
     };
 
-    window.loadUpdateHistory7Days = async function (showLoading) {
-        const listEl = document.getElementById('update-history-list');
-        if (showLoading && listEl) {
-            listEl.innerHTML = '<div style="text-align:center; padding:2rem; color:#64748b; font-weight:600;"><i class="fa-solid fa-spinner fa-spin"></i> Đang tải lịch sử 7 ngày từ Google Sheet...</div>';
-        }
+    window.loadUpdateHistory7Days = async function (forceRefresh) {
+        const icon = document.getElementById('icon-refresh-history');
+        // 1. HIỂN THỊ TỨC THÌ (0ms) từ bộ nhớ đệm localStorage — không bao giờ bị treo màn hình trắng!
         const localLogs = pruneAndReadLocalHistory7d();
-        cachedUpdateHistoryLogs = localLogs;
-        if (!showLoading) window.renderUpdateHistoryList();
+        if (localLogs.length > 0 || !forceRefresh) {
+            cachedUpdateHistoryLogs = localLogs;
+            window.renderUpdateHistoryList();
+        }
 
         if (!isConfigured() || !navigator.onLine) {
             window.renderUpdateHistoryList();
             return;
         }
+
+        // 2. Đồng bộ ngầm từ Google Sheet (chỉ xoay icon nhỏ trên nút Tải mới)
+        if (icon) icon.classList.add('fa-spin');
         try {
             const res = await fetch(CONFIG.WEB_APP_URL, {
                 method: 'POST',
@@ -16736,22 +16840,25 @@ document.addEventListener("DOMContentLoaded", () => {
             if (json && json.status === 'success' && Array.isArray(json.logs)) {
                 cachedUpdateHistoryLogs = json.logs;
                 localStorage.setItem(LOCAL_HISTORY_7D_KEY, JSON.stringify(json.logs.slice(0, 500)));
+                window.renderUpdateHistoryList();
             }
         } catch (err) {
             console.warn('Load 7d history fallback to local:', err);
+        } finally {
+            if (icon) icon.classList.remove('fa-spin');
         }
-        window.renderUpdateHistoryList();
     };
 
     window.openUpdateHistoryModal = function () {
         const m = document.getElementById('update-history-modal');
         if (!m) return;
+        selectedHistoryKeys.clear();
         if (!m._backdropBound) {
             m.addEventListener('click', ev => { if (ev.target === m) window.closeUpdateHistoryModal(); });
             m._backdropBound = true;
         }
         m.style.display = 'flex';
-        window.loadUpdateHistory7Days(true);
+        window.loadUpdateHistory7Days(false);
     };
 
     window.closeUpdateHistoryModal = function () {

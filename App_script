@@ -241,21 +241,73 @@ function _doPostCore(e) {
             const lastRow = histSheet.getLastRow();
             const logs = [];
             if (lastRow >= 2) {
-                const vals = histSheet.getRange(2, 1, lastRow - 1, 7).getDisplayValues();
-                const rawTs = histSheet.getRange(2, 2, lastRow - 1, 1).getValues();
+                // Đọc 1 lần duy nhất (nhanh gấp 2 lần)
+                const vals = histSheet.getRange(2, 1, lastRow - 1, 7).getValues();
                 for (let i = vals.length - 1; i >= 0; i--) {
+                    const tVal = vals[i][0];
+                    const timeStr = (tVal instanceof Date)
+                        ? Utilities.formatDate(tVal, "GMT+7", "dd/MM/yyyy HH:mm:ss")
+                        : String(tVal || "");
                     logs.push({
-                        timeStr: vals[i][0],
-                        timestamp: Number(rawTs[i][0]) || 0,
-                        user: vals[i][2],
-                        action: vals[i][3],
-                        target: vals[i][4],
-                        detail: vals[i][5],
-                        clientId: vals[i][6]
+                        rowNumber: i + 2,
+                        timeStr: timeStr,
+                        timestamp: Number(vals[i][1]) || 0,
+                        user: String(vals[i][2] || ""),
+                        action: String(vals[i][3] || ""),
+                        target: String(vals[i][4] || ""),
+                        detail: String(vals[i][5] || ""),
+                        clientId: String(vals[i][6] || "")
                     });
                 }
             }
             return returnJson({ "status": "success", "logs": logs });
+
+        } else if (action === "delete_update_history") {
+            const histSheet = getOrCreateUpdateHistorySheet();
+            const lastRow = histSheet.getLastRow();
+            if (lastRow < 2) return returnJson({ "status": "success", "deleted": 0 });
+
+            if (params.mode === "all") {
+                const count = lastRow - 1;
+                histSheet.deleteRows(2, count);
+                return returnJson({ "status": "success", "deleted": count });
+            }
+
+            const targets = Array.isArray(params.targets) ? params.targets : [];
+            if (targets.length === 0) return returnJson({ "status": "success", "deleted": 0 });
+
+            const targetKeys = new Set(targets.map(t => (t.clientId ? ("cid:" + t.clientId) : ("ts:" + t.timestamp + "|" + (t.timeStr || "")))));
+            const allRows = histSheet.getRange(2, 1, lastRow - 1, 7).getValues();
+            const keptRows = [];
+            let deletedCount = 0;
+
+            for (let i = 0; i < allRows.length; i++) {
+                const r = allRows[i];
+                const cid = String(r[6] || "").trim();
+                const ts = Number(r[1]) || 0;
+                const tVal = r[0];
+                const tStr = (tVal instanceof Date)
+                    ? Utilities.formatDate(tVal, "GMT+7", "dd/MM/yyyy HH:mm:ss")
+                    : String(tVal || "");
+                const keyCid = cid ? ("cid:" + cid) : "";
+                const keyTs = "ts:" + ts + "|" + tStr;
+                if ((keyCid && targetKeys.has(keyCid)) || targetKeys.has(keyTs)) {
+                    deletedCount++;
+                } else {
+                    keptRows.push(r);
+                }
+            }
+
+            if (deletedCount > 0) {
+                if (keptRows.length > 0) {
+                    histSheet.getRange(2, 1, keptRows.length, 7).setValues(keptRows);
+                }
+                const extraRows = (lastRow - 1) - keptRows.length;
+                if (extraRows > 0) {
+                    histSheet.deleteRows(2 + keptRows.length, extraRows);
+                }
+            }
+            return returnJson({ "status": "success", "deleted": deletedCount });
 
         } else if (action === "get_config") {
             const safeConfig = {};
@@ -2178,7 +2230,7 @@ function cleanupOldUpdateHistory(histSheet) {
 function logUpdateHistory7Days(params, resObj) {
     if (!params) return;
     const action = String(params.action || "");
-    const ignored = ["login", "register", "get_update_history", "save_todo_task", "delete_todo_task"];
+    const ignored = ["login", "register", "get_update_history", "delete_update_history", "save_todo_task", "delete_todo_task"];
     if (!action || ignored.indexOf(action) > -1) return;
 
     const hs = getOrCreateUpdateHistorySheet();
