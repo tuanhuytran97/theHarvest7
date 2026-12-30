@@ -5100,6 +5100,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
             const detailLine = [item.note, item.flowerDesc].filter(Boolean).join(' · ') || 'Đã thu tiền đơn hàng';
             const canUndo = item.rowNum >= 2;
+            const isPendingSyncRow = !canUndo && String(item.sheetRowKey || '').startsWith('BG_');
             const undoBtnHtml = canUndo ? `
                 <button type="button" onclick="undoDebtAuditItem(${item.rowNum})"
                     title="Hoàn tác (Undo) khoản đã thu này về lại trạng thái chưa thu"
@@ -5108,7 +5109,11 @@ document.addEventListener("DOMContentLoaded", () => {
                     onmouseout="this.style.background='#fff1f2'; this.style.borderColor='#fecdd3';">
                     <i class="fa-solid fa-rotate-left"></i> Undo
                 </button>
-            ` : '';
+            ` : (isPendingSyncRow ? `
+                <span style="background:#fef3c7; border:1px solid #fde68a; color:#b45309; padding:5px 10px; border-radius:10px; font-size:0.75rem; font-weight:800; display:inline-flex; align-items:center; gap:5px; white-space:nowrap;">
+                    <i class="fa-solid fa-spinner fa-spin"></i> Đang lưu...
+                </span>
+            ` : '');
 
             return `
                 <div style="display:flex; align-items:center; justify-content:space-between; gap:14px; padding:14px 16px; border:1px solid #e2e8f0; border-left:4px solid ${leftAccent}; border-radius:14px; background:#ffffff; flex-wrap:wrap; box-shadow:0 2px 8px rgba(15,23,42,0.03); transition:transform 0.15s, box-shadow 0.15s;"
@@ -18626,13 +18631,19 @@ Chỉ trả về JSON thuần túy theo đúng cấu trúc trên. Không bao qua
             const timestampId = "OFFLINE_" + Date.now() + "_" + Math.floor(Math.random() * 1000);
 
             payloadRowsStr.forEach((p, pIdx) => {
-                const rowClientId = `${timestampId}_${pIdx}`;
-                queue.push({ action: 'add', payload: { action: 'add', data: p }, clientId: rowClientId });
-
                 if (payloadRowsParsed[pIdx]) {
-                    payloadRowsParsed[pIdx]._sheetRowNumber = rowClientId;
+                    payloadRowsParsed[pIdx]._sheetRowNumber = `${timestampId}_${pIdx}`;
                 }
             });
+            if (payloadRowsStr.length >= 2) {
+                queue.push({
+                    action: 'batchAdd',
+                    payload: { action: 'batchAdd', items: payloadRowsStr.map(p => ({ action: 'add', data: p })) },
+                    clientId: timestampId
+                });
+            } else if (payloadRowsStr.length === 1) {
+                queue.push({ action: 'add', payload: { action: 'add', data: payloadRowsStr[0] }, clientId: timestampId + '_0' });
+            }
 
             localStorage.setItem('harvest_sync_queue', JSON.stringify(queue));
 

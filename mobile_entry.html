@@ -2851,30 +2851,33 @@ function executeSubmitFarmOrder({ farmDateVal, dateVN, buyer, status, note, flow
         });
     }
 
-    // 2. ENQUEUE FOR BACKGROUND SYNC
-    flowers.forEach((f, idx) => {
-        enqueueSync({
-            action: 'add',
-            data: {
-                'Ngày': dateVN,
-                'Người Mua': buyer,
-                'Phân Loại Bông': f.type,
-                'Số lượng': f.qty,
-                'Giá': f.price,
-                'Doanh Thu Bông': f.total,
-                'Status': status || '',
-                'Ghi Chú': stampedFarmNote,
-                'Đã Thu': status === 'Xong' ? String(f.total) : '',
-                'Tiền Phải Thu': '',
-                'Ghi Chú thu': status === 'Xong' ? ('Đã thu tiền ngày ' + dateVN) : '',
-                'Doanh Thu Khác': '',
-                'Loại DT': 'Farm',
-                'Chi Phí': '',
-                'Loại CP': '',
-                'Ghi Chú Chi Phí': ''
-            }
-        }, [createdTempIds[idx]]);
-    });
+    // 2. ENQUEUE FOR BACKGROUND SYNC (Gom 1 đơn nhiều hoa thành 1 mục batchAdd FIFO duy nhất)
+    const farmRowsPayload = flowers.map(f => ({
+        action: 'add',
+        data: {
+            'Ngày': dateVN,
+            'Người Mua': buyer,
+            'Phân Loại Bông': f.type,
+            'Số lượng': f.qty,
+            'Giá': f.price,
+            'Doanh Thu Bông': f.total,
+            'Status': status || '',
+            'Ghi Chú': stampedFarmNote,
+            'Đã Thu': status === 'Xong' ? String(f.total) : '',
+            'Tiền Phải Thu': '',
+            'Ghi Chú thu': status === 'Xong' ? ('Đã thu tiền ngày ' + dateVN) : '',
+            'Doanh Thu Khác': '',
+            'Loại DT': 'Farm',
+            'Chi Phí': '',
+            'Loại CP': '',
+            'Ghi Chú Chi Phí': ''
+        }
+    }));
+    if (farmRowsPayload.length >= 2) {
+        enqueueSync({ action: 'batchAdd', items: farmRowsPayload }, createdTempIds);
+    } else if (farmRowsPayload.length === 1) {
+        enqueueSync(farmRowsPayload[0], createdTempIds);
+    }
 
     // 3. SET REPORT DATE PICKER TO MATCH ORDER DATE & RENDER REPORT INSTANTLY
     const reportPicker = document.getElementById('report-date-picker');
@@ -3749,21 +3752,23 @@ function executeSubmitExpenseOrder({ expDateVal, dateVN, expItems, totalExp }) {
         });
     }
 
-    // 2. ENQUEUE FOR BACKGROUND SYNC
-    expItems.forEach((it, idx) => {
-        const stampedNote = formatStampedExpNote(it.note);
-        enqueueSync({
-            action: 'add_expense',
-            data: {
-                'Ngày': dateVN,
-                'Status': 'Xong',
-                'Người Mua': '',
-                'Chi Phí': String(it.amount),
-                'Loại CP': it.type,
-                'Ghi Chú Chi Phí': stampedNote
-            }
-        }, [createdTempIds[idx]]);
-    });
+    // 2. ENQUEUE FOR BACKGROUND SYNC (Gom nhiều chi phí thành 1 mục batchAdd FIFO duy nhất)
+    const expRowsPayload = expItems.map(it => ({
+        action: 'add_expense',
+        data: {
+            'Ngày': dateVN,
+            'Status': 'Xong',
+            'Người Mua': '',
+            'Chi Phí': String(it.amount),
+            'Loại CP': it.type,
+            'Ghi Chú Chi Phí': formatStampedExpNote(it.note)
+        }
+    }));
+    if (expRowsPayload.length >= 2) {
+        enqueueSync({ action: 'batchAdd', items: expRowsPayload }, createdTempIds);
+    } else if (expRowsPayload.length === 1) {
+        enqueueSync(expRowsPayload[0], createdTempIds);
+    }
 
     // 3. SET REPORT DATE PICKER TO MATCH ORDER DATE & RENDER REPORT INSTANTLY
     const reportPicker = document.getElementById('report-date-picker');

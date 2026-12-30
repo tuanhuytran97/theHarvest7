@@ -144,30 +144,6 @@ function _doPostCore(e) {
         const config = readConfig();
         const users = getUsersFromConfig(config);
 
-        // 0. LẤY LỊCH SỬ CẬP NHẬT 7 NGÀY GẦN NHẤT
-        if (action === "get_update_history") {
-            const histSheet = getOrCreateUpdateHistorySheet();
-            cleanupOldUpdateHistory(histSheet);
-            const lastRow = histSheet.getLastRow();
-            const logs = [];
-            if (lastRow >= 2) {
-                const vals = histSheet.getRange(2, 1, lastRow - 1, 7).getDisplayValues();
-                const rawTs = histSheet.getRange(2, 2, lastRow - 1, 1).getValues();
-                for (let i = vals.length - 1; i >= 0; i--) {
-                    logs.push({
-                        timeStr: vals[i][0],
-                        timestamp: Number(rawTs[i][0]) || 0,
-                        user: vals[i][2],
-                        action: vals[i][3],
-                        target: vals[i][4],
-                        detail: vals[i][5],
-                        clientId: vals[i][6]
-                    });
-                }
-            }
-            return returnJson({ "status": "success", "logs": logs });
-        }
-
         // 1. ĐĂNG NHẬP
         if (action === "login") {
             const username = params.username ? params.username.trim() : "";
@@ -258,8 +234,30 @@ function _doPostCore(e) {
             if (params.updates) params.updates["Loại CP"] = "Vật tư KD";
         }
 
-        // 4. CONFIG ACTIONS
-        if (action === "get_config") {
+        // 4. CONFIG & HISTORY ACTIONS (đã qua kiểm tra token)
+        if (action === "get_update_history") {
+            const histSheet = getOrCreateUpdateHistorySheet();
+            cleanupOldUpdateHistory(histSheet);
+            const lastRow = histSheet.getLastRow();
+            const logs = [];
+            if (lastRow >= 2) {
+                const vals = histSheet.getRange(2, 1, lastRow - 1, 7).getDisplayValues();
+                const rawTs = histSheet.getRange(2, 2, lastRow - 1, 1).getValues();
+                for (let i = vals.length - 1; i >= 0; i--) {
+                    logs.push({
+                        timeStr: vals[i][0],
+                        timestamp: Number(rawTs[i][0]) || 0,
+                        user: vals[i][2],
+                        action: vals[i][3],
+                        target: vals[i][4],
+                        detail: vals[i][5],
+                        clientId: vals[i][6]
+                    });
+                }
+            }
+            return returnJson({ "status": "success", "logs": logs });
+
+        } else if (action === "get_config") {
             const safeConfig = {};
             for (let key in config) {
                 if (key.indexOf("_password") === -1) {
@@ -606,7 +604,12 @@ function _doPostCore(e) {
             return returnJson({ "status": "success", "restored": restoreRows.length });
 
         } else if (action === "add") {
-            const displayValues = sheet.getDataRange().getDisplayValues();
+            const lastRow = sheet.getLastRow();
+            const tailSize = 300;
+            const startRow = Math.max(2, lastRow - tailSize + 1);
+            const tailCount = Math.max(0, lastRow - startRow + 1);
+            const tailDisp = tailCount > 0 ? sheet.getRange(startRow, 1, tailCount, headers.length).getDisplayValues() : [];
+
             let rowIndexToFill = -1;
             const colNgay = getColumnIdx(headers, "Ngày");
             const colLoaiDT = getColumnIdx(headers, "Loại DT");
@@ -615,13 +618,14 @@ function _doPostCore(e) {
             const colLoaiHoa = getColumnIdx(headers, "Phân Loại Bông");
             const colDTBong = getColumnIdx(headers, "Doanh Thu Bông");
 
-            // Anti-duplicate check: Check if identical row was recently appended in the last 20 rows
-            for (let i = displayValues.length - 1; i >= Math.max(1, displayValues.length - 20); i--) {
-                if (displayValues[i][colNgay] === String(data["Ngày"]) &&
-                    displayValues[i][colNguoiMua] === String(data["Người Mua"] || "") &&
-                    displayValues[i][colLoaiHoa] === String(data["Phân Loại Bông"] || "") &&
-                    String(displayValues[i][colSL]) === String(data["Số lượng"] || "") &&
-                    String(displayValues[i][colDTBong]) === String(data["Doanh Thu Bông"] || "")) {
+            // Anti-duplicate check in last 20 rows
+            const dupStart = Math.max(0, tailDisp.length - 20);
+            for (let i = tailDisp.length - 1; i >= dupStart; i--) {
+                if (tailDisp[i][colNgay] === String(data["Ngày"]) &&
+                    tailDisp[i][colNguoiMua] === String(data["Người Mua"] || "") &&
+                    tailDisp[i][colLoaiHoa] === String(data["Phân Loại Bông"] || "") &&
+                    String(tailDisp[i][colSL]) === String(data["Số lượng"] || "") &&
+                    String(tailDisp[i][colDTBong]) === String(data["Doanh Thu Bông"] || "")) {
                     return returnJson({ "status": "success", "message": "Duplicate skipped" });
                 }
             }
@@ -632,61 +636,64 @@ function _doPostCore(e) {
             if (statusNorm === "xong" && (data["Đã Thu"] === undefined || data["Đã Thu"] === null || data["Đã Thu"] === "")) {
                 if (loaiDTNorm === "farm" || loaiDTNorm === "") {
                     const dtBong = parseFloat(data["Doanh Thu Bông"]) || (parseFloat(data["Số lượng"]) * parseFloat(data["Giá"])) || 0;
-                    if (dtBong > 0) {
-                        data["Đã Thu"] = dtBong;
-                    }
+                    if (dtBong > 0) data["Đã Thu"] = dtBong;
                 }
             }
 
             const isVuaEntry = String(data["Loại DT"]).trim() === "Vụa" || String(data["Loại DT"]).trim() === "Vựa";
-
-            // Nếu KHÔNG phải đơn Vựa, mới tìm dòng trống để điền vào
             if (!isVuaEntry) {
-                for (let i = displayValues.length - 1; i >= 1; i--) {
-                    if (displayValues[i][colNgay] === String(data["Ngày"]) &&
-                        displayValues[i][colLoaiDT] === "" &&
-                        (displayValues[i][colSL] === "" || displayValues[i][colSL] === "0")) {
-                        rowIndexToFill = i + 1;
+                for (let i = tailDisp.length - 1; i >= 0; i--) {
+                    if (tailDisp[i][colNgay] === String(data["Ngày"]) &&
+                        tailDisp[i][colLoaiDT] === "" &&
+                        (tailDisp[i][colSL] === "" || tailDisp[i][colSL] === "0")) {
+                        rowIndexToFill = startRow + i;
                         break;
                     }
                 }
             }
 
             if (rowIndexToFill > -1) {
+                const fillRng = sheet.getRange(rowIndexToFill, 1, 1, headers.length);
+                const fillVals = fillRng.getValues()[0];
                 headers.forEach((h, idx) => {
                     const normH = normalizeString(h);
                     if (normH === "status") {
-                        sheet.getRange(rowIndexToFill, idx + 1).setValue(data[h] || data["Status"] || "");
+                        fillVals[idx] = data[h] || data["Status"] || "";
                     } else {
-                        // Tìm data key khớp với h (không phân biệt hoa thường)
                         let val = data[h];
                         if (val === undefined) {
                             const matchKey = Object.keys(data).find(k => normalizeString(k) === normH);
                             if (matchKey) val = data[matchKey];
                         }
                         if (val !== undefined && val !== null && val !== "") {
-                            sheet.getRange(rowIndexToFill, idx + 1).setValue(val);
+                            fillVals[idx] = val;
                         }
                     }
                 });
+                fillRng.setValues([fillVals]);
             } else {
-                // Tìm vị trí chèn đúng thứ tự ngày trong Sheet
-                // Logic: chèn sau hàng cuối cùng có cùng ngày,
-                //        hoặc trước hàng đầu tiên có ngày lớn hơn (mới hơn),
-                //        hoặc appendRow nếu không có hàng nào phù hợp
                 const targetDate = parseDisplayDate(String(data["Ngày"]));
-                let insertAfterRow = -1; // 1-indexed, chèn sau dòng này
+                let insertAfterRow = -1;
 
                 if (targetDate) {
-                    // Duyệt từ cuối lên để tìm vị trí chèn phù hợp
-                    for (let i = displayValues.length - 1; i >= 1; i--) {
-                        const rowDate = parseDisplayDate(displayValues[i][colNgay]);
+                    // Tìm nhanh trong 300 dòng cuối trước
+                    for (let i = tailDisp.length - 1; i >= 0; i--) {
+                        const rowDate = parseDisplayDate(tailDisp[i][colNgay]);
                         if (!rowDate) continue;
-
                         if (rowDate <= targetDate) {
-                            // Chèn sau dòng này (dòng có ngày <= ngày mới)
-                            insertAfterRow = i + 1; // 1-indexed sheet row
+                            insertAfterRow = startRow + i;
                             break;
+                        }
+                    }
+                    // Nếu ngày nhập cũ hơn cả 300 dòng cuối -> chỉ đọc 1 cột Ngày để tìm vị trí chèn
+                    if (insertAfterRow === -1 && startRow > 2) {
+                        const fullNgay = sheet.getRange(2, colNgay + 1, startRow - 2, 1).getDisplayValues();
+                        for (let i = fullNgay.length - 1; i >= 0; i--) {
+                            const rowDate = parseDisplayDate(fullNgay[i][0]);
+                            if (rowDate && rowDate <= targetDate) {
+                                insertAfterRow = i + 2;
+                                break;
+                            }
                         }
                     }
                 }
@@ -701,14 +708,11 @@ function _doPostCore(e) {
                     return val || "";
                 });
 
-                if (insertAfterRow > 0 && insertAfterRow < displayValues.length + 1) {
-                    // Insert row sau vị trí tìm được rồi điền dữ liệu
+                if (insertAfterRow > 0 && insertAfterRow < lastRow) {
                     sheet.insertRowAfter(insertAfterRow);
-                    const newRange = sheet.getRange(insertAfterRow + 1, 1, 1, headers.length);
-                    newRange.setValues([newRowData]);
+                    sheet.getRange(insertAfterRow + 1, 1, 1, headers.length).setValues([newRowData]);
                 } else {
-                    // Fallback: append cuối
-                    sheet.appendRow(newRowData);
+                    sheet.getRange(lastRow + 1, 1, 1, headers.length).setValues([newRowData]);
                 }
             }
 
@@ -781,7 +785,12 @@ function _doPostCore(e) {
 
 
         } else if (action === "add_expense") {
-            const displayValues = sheet.getDataRange().getDisplayValues();
+            const lastRow = sheet.getLastRow();
+            const tailSize = 300;
+            const startRow = Math.max(2, lastRow - tailSize + 1);
+            const tailCount = Math.max(0, lastRow - startRow + 1);
+            const tailDisp = tailCount > 0 ? sheet.getRange(startRow, 1, tailCount, headers.length).getDisplayValues() : [];
+
             let rowIndexToFill = -1;
             const colNgay = getColumnIdx(headers, "Ngày");
             const colLoaiDT = getColumnIdx(headers, "Loại DT");
@@ -789,45 +798,49 @@ function _doPostCore(e) {
             const colLoaiCPCheck = getColumnIdx(headers, "Loại CP");
             const colNguoiMuaCheck = getColumnIdx(headers, "Người Mua");
 
-            // Anti-duplicate check for expense
-            for (let i = displayValues.length - 1; i >= Math.max(1, displayValues.length - 20); i--) {
-                if (displayValues[i][colNgay] === String(data["Ngày"]) &&
-                    displayValues[i][colNguoiMuaCheck] === String(data["Người Mua"] || "") &&
-                    displayValues[i][colLoaiCPCheck] === String(data["Loại CP"] || "") &&
-                    String(displayValues[i][colChiPhi]) === String(data["Chi Phí"] || "")) {
+            const dupStart = Math.max(0, tailDisp.length - 20);
+            for (let i = tailDisp.length - 1; i >= dupStart; i--) {
+                if (tailDisp[i][colNgay] === String(data["Ngày"]) &&
+                    tailDisp[i][colNguoiMuaCheck] === String(data["Người Mua"] || "") &&
+                    tailDisp[i][colLoaiCPCheck] === String(data["Loại CP"] || "") &&
+                    String(tailDisp[i][colChiPhi]) === String(data["Chi Phí"] || "")) {
                     return returnJson({ "status": "success", "message": "Duplicate skipped" });
                 }
             }
 
-            for (let i = displayValues.length - 1; i >= 1; i--) {
-                if (displayValues[i][colNgay] === data["Ngày"] &&
-                    displayValues[i][colLoaiDT] !== "Vựa" &&
-                    (displayValues[i][colChiPhi] === "" || displayValues[i][colChiPhi] === "0")) {
-                    rowIndexToFill = i + 1;
+            for (let i = tailDisp.length - 1; i >= 0; i--) {
+                if (tailDisp[i][colNgay] === data["Ngày"] &&
+                    tailDisp[i][colLoaiDT] !== "Vựa" &&
+                    (tailDisp[i][colChiPhi] === "" || tailDisp[i][colChiPhi] === "0")) {
+                    rowIndexToFill = startRow + i;
                     break;
                 }
             }
 
             if (rowIndexToFill > -1) {
-                sheet.getRange(rowIndexToFill, colChiPhi + 1).setValue(data["Chi Phí"]);
+                const fillRng = sheet.getRange(rowIndexToFill, 1, 1, headers.length);
+                const fillVals = fillRng.getValues()[0];
+                fillVals[colChiPhi] = data["Chi Phí"];
                 const idxLoaiCP = getColumnIdx(headers, "Loại CP");
-                if (idxLoaiCP > -1) sheet.getRange(rowIndexToFill, idxLoaiCP + 1).setValue(data["Loại CP"]);
+                if (idxLoaiCP > -1) fillVals[idxLoaiCP] = data["Loại CP"];
                 const idxNote = getColumnIdx(headers, "Ghi Chú Chi Phí");
                 const idxNote2 = getColumnIdx(headers, "Ghi Chú Chi Phí2");
                 const finalIdxNote = idxNote > -1 ? idxNote : idxNote2;
-                if (finalIdxNote > -1) sheet.getRange(rowIndexToFill, finalIdxNote + 1).setValue(data["Ghi Chú Chi Phí"] || data["Ghi Chú Chi Phí2"] || "");
+                if (finalIdxNote > -1) fillVals[finalIdxNote] = data["Ghi Chú Chi Phí"] || data["Ghi Chú Chi Phí2"] || "";
+                fillRng.setValues([fillVals]);
             } else {
                 const targetDate = parseDisplayDate(String(data["Ngày"]));
                 let insertAfterRow = -1;
-
                 if (targetDate) {
-                    for (let i = displayValues.length - 1; i >= 1; i--) {
-                        const rowDate = parseDisplayDate(displayValues[i][colNgay]);
-                        if (!rowDate) continue;
-
-                        if (rowDate <= targetDate) {
-                            insertAfterRow = i + 1;
-                            break;
+                    for (let i = tailDisp.length - 1; i >= 0; i--) {
+                        const rowDate = parseDisplayDate(tailDisp[i][colNgay]);
+                        if (rowDate && rowDate <= targetDate) { insertAfterRow = startRow + i; break; }
+                    }
+                    if (insertAfterRow === -1 && startRow > 2) {
+                        const fullNgay = sheet.getRange(2, colNgay + 1, startRow - 2, 1).getDisplayValues();
+                        for (let i = fullNgay.length - 1; i >= 0; i--) {
+                            const rowDate = parseDisplayDate(fullNgay[i][0]);
+                            if (rowDate && rowDate <= targetDate) { insertAfterRow = i + 2; break; }
                         }
                     }
                 }
@@ -846,12 +859,11 @@ function _doPostCore(e) {
                     return val || "";
                 });
 
-                if (insertAfterRow > 0 && insertAfterRow < displayValues.length + 1) {
+                if (insertAfterRow > 0 && insertAfterRow < lastRow) {
                     sheet.insertRowAfter(insertAfterRow);
-                    const newRange = sheet.getRange(insertAfterRow + 1, 1, 1, headers.length);
-                    newRange.setValues([newRow]);
+                    sheet.getRange(insertAfterRow + 1, 1, 1, headers.length).setValues([newRow]);
                 } else {
-                    sheet.appendRow(newRow);
+                    sheet.getRange(lastRow + 1, 1, 1, headers.length).setValues([newRow]);
                 }
             }
 

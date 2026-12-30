@@ -405,6 +405,7 @@
         const dateObj = new Date(parseInt(dateParts[0]), parseInt(dateParts[1]) - 1, parseInt(dateParts[2]));
         const stampedNote = appendEntryTimestamp(note);
 
+        const farmBatchItems = [];
         flowers.forEach((f, idx) => {
             const rowClientId = `${timestampId}_${idx}`;
             const rowData = {
@@ -425,12 +426,7 @@
                 'Loại CP': '',
                 'Ghi Chú Chi Phí': ''
             };
-
-            queue.push({
-                action: 'add',
-                payload: { action: 'add', data: rowData },
-                clientId: rowClientId
-            });
+            farmBatchItems.push({ action: 'add', data: rowData });
 
             if (window.farmData && Array.isArray(window.farmData)) {
                 window.farmData.unshift({
@@ -457,6 +453,16 @@
             }
         });
 
+        if (farmBatchItems.length >= 2) {
+            queue.push({ action: 'batchAdd', payload: { action: 'batchAdd', items: farmBatchItems }, clientId: timestampId });
+        } else if (farmBatchItems.length === 1) {
+            queue.push({ action: 'add', payload: { action: 'add', data: farmBatchItems[0].data }, clientId: timestampId + '_0' });
+        }
+        if (vuaBatchItems.length >= 2) {
+            queue.push({ action: 'batchAdd', payload: { action: 'batchAdd', items: vuaBatchItems }, clientId: timestampId });
+        } else if (vuaBatchItems.length === 1) {
+            queue.push({ action: 'add', payload: { action: 'add', data: vuaBatchItems[0].data }, clientId: timestampId + '_0' });
+        }
         localStorage.setItem('harvest_sync_queue', JSON.stringify(queue));
 
         // UI Updates
@@ -919,8 +925,9 @@
         const dateParts = vuaDateVal.split('-');
         const dateObj = new Date(parseInt(dateParts[0]), parseInt(dateParts[1]) - 1, parseInt(dateParts[2]));
 
-        // 1. Lưu các dòng hoa bán cho vựa
+        // 1. Lưu các dòng hoa bán cho vựa (gom 1 mục batchAdd FIFO duy nhất)
         const shippingIdx = flowers.findIndex(f => !f.isBought);
+        const vuaBatchItems = [];
         const stampedNote = appendEntryTimestamp(note);
         const entryStamp = appendEntryTimestamp('');
 
@@ -962,11 +969,7 @@
                 'Ghi Chú Chi Phí': rowGhiChuCP
             };
 
-            queue.push({
-                action: 'add',
-                payload: { action: 'add', data: rowData },
-                clientId: rowClientId
-            });
+            vuaBatchItems.push({ action: 'add', data: rowData });
 
             if (window.farmData && Array.isArray(window.farmData)) {
                 window.farmData.unshift({
@@ -1013,11 +1016,7 @@
                 'Loại CP': loaiCP || 'Vận Chuyển',
                 'Ghi Chú Chi Phí': ''
             };
-            queue.push({
-                action: 'add',
-                payload: { action: 'add', data: shipRowData },
-                clientId: shipClientId
-            });
+            vuaBatchItems.push({ action: 'add', data: shipRowData });
             if (window.farmData && Array.isArray(window.farmData)) {
                 window.farmData.unshift({
                     _sheetRowNumber: shipClientId,
@@ -1266,6 +1265,7 @@
         const dateParts = expDateVal.split('-');
         const dateObj = new Date(parseInt(dateParts[0]), parseInt(dateParts[1]) - 1, parseInt(dateParts[2]));
 
+        const expBatchItems = [];
         expItems.forEach((it, idx) => {
             const rowClientId = `${timestampId}_${idx}`;
             const stampedExpNote = appendEntryTimestamp(it.note);
@@ -1277,12 +1277,7 @@
                 'Loại CP': it.type,
                 'Ghi Chú Chi Phí': stampedExpNote
             };
-
-            queue.push({
-                action: 'add_expense',
-                payload: { action: 'add_expense', data: expenseData },
-                clientId: rowClientId
-            });
+            expBatchItems.push({ action: 'add_expense', data: expenseData });
 
             if (window.farmData && Array.isArray(window.farmData)) {
                 window.farmData.unshift({
@@ -1308,6 +1303,11 @@
             }
         });
 
+        if (expBatchItems.length >= 2) {
+            queue.push({ action: 'batchAdd', payload: { action: 'batchAdd', items: expBatchItems }, clientId: timestampId });
+        } else if (expBatchItems.length === 1) {
+            queue.push({ action: 'add_expense', payload: { action: 'add_expense', data: expBatchItems[0].data }, clientId: timestampId + '_0' });
+        }
         localStorage.setItem('harvest_sync_queue', JSON.stringify(queue));
 
         // UI Updates
