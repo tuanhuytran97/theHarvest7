@@ -5278,76 +5278,134 @@ document.addEventListener("DOMContentLoaded", () => {
         try {
             showToast(`Đang hoàn tác khoản thu ${formatAuditVND(item.amount)} của ${buyer}...`, "info");
 
-            // 1. Khôi phục các dòng đơn hàng đã bị đóng "Xong" (nếu là chốt toa / gạch nợ)
-            for (const r of linkedSettledRows) {
-                const cleanedNote = stripSettlementTags(r["Ghi Chú"] || "", settleDateStr);
-                const cleanedNoteThu = stripSettlementTags(r["Ghi Chú thu"] || r["Ghi Chú Thu"] || "", settleDateStr);
-                const updRes = await fetch(CONFIG.WEB_APP_URL, {
+            // Tối ưu tốc độ: Gửi 1 request batchUndo duy nhất (tự động fallback nếu Apps Script chưa deploy bản mới)
+            const restorePayload = linkedSettledRows.map(r => ({
+                rowNumber: Number(r._sheetRowNumber),
+                updates: {
+                    "Status": "",
+                    "Ghi Chú": stripSettlementTags(r["Ghi Chú"] || "", settleDateStr),
+                    "Ghi Chú thu": stripSettlementTags(r["Ghi Chú thu"] || r["Ghi Chú Thu"] || "", settleDateStr)
+                }
+            }));
+            const directCleanedNote = item.hasOrderData ? stripSettlementTags(targetRow["Ghi Chú"] || "", "") : "";
+            const directCleanedNoteThu = item.hasOrderData ? stripSettlementTags(targetRow["Ghi Chú thu"] || targetRow["Ghi Chú Thu"] || "", "") : "";
+
+            let usedBatchUndo = false;
+            try {
+                const batchRes = await fetch(CONFIG.WEB_APP_URL, {
                     method: "POST",
                     body: JSON.stringify({
-                        action: "update",
-                        rowNumber: Number(r._sheetRowNumber),
-                        updates: {
-                            "Status": "",
-                            "Ghi Chú": cleanedNote,
-                            "Ghi Chú thu": cleanedNoteThu
-                        },
+                        action: "batchUndo",
+                        restoreRows: restorePayload,
+                        deleteRowNumber: !item.hasOrderData ? Number(rowNumber) : 0,
+                        resetRow: item.hasOrderData ? {
+                            rowNumber: Number(rowNumber),
+                            updates: {
+                                "Status": "",
+                                "Đã Thu": "",
+                                "Ghi Chú": directCleanedNote,
+                                "Ghi Chú thu": directCleanedNoteThu
+                            }
+                        } : null,
                         token: getToken()
                     }),
                     headers: { "Content-Type": "text/plain;charset=utf-8" }
                 });
-                const updJson = await updRes.json();
-                if (updJson.status !== "success") {
-                    throw new Error(updJson.message || `Lỗi khi mở lại dòng #${r._sheetRowNumber}`);
+                const batchJson = await batchRes.json();
+                if (batchJson.status === "success") {
+                    usedBatchUndo = true;
+                    linkedSettledRows.forEach((r, idx) => {
+                        r["Status"] = "";
+                        r["Ghi Chú"] = restorePayload[idx].updates["Ghi Chú"];
+                        r["Ghi Chú thu"] = restorePayload[idx].updates["Ghi Chú thu"];
+                    });
+                    if (!item.hasOrderData) {
+                        const idx = farmData.findIndex(r => Number(r._sheetRowNumber) === Number(rowNumber));
+                        if (idx > -1) farmData.splice(idx, 1);
+                    } else {
+                        targetRow["Status"] = "";
+                        targetRow["Đã Thu"] = "";
+                        targetRow["Ghi Chú"] = directCleanedNote;
+                        targetRow["Ghi Chú thu"] = directCleanedNoteThu;
+                    }
+                } else if (!String(batchJson.message || "").toLowerCase().includes("unknown")) {
+                    throw new Error(batchJson.message || "Lỗi khi hoàn tác khoản thu");
                 }
-                r["Status"] = "";
-                r["Ghi Chú"] = cleanedNote;
-                r["Ghi Chú thu"] = cleanedNoteThu;
+            } catch (batchErr) {
+                if (usedBatchUndo || !String(batchErr.message || "").toLowerCase().includes("unknown")) {
+                    // Nếu là lỗi thật (không phải do Apps Script cũ chưa hỗ trợ batchUndo), báo lỗi ngay
+                    if (!String(batchErr.message || "").toLowerCase().includes("unknown") && String(batchErr.message || "").trim() !== "") {
+                        throw batchErr;
+                    }
+                }
             }
 
-            // 2. Xử lý chính dòng giao dịch thu tiền
-            if (!item.hasOrderData) {
-                // Dòng thuần thu nợ / trả một phần / trừ nợ -> Xóa dòng (thực hiện SAU khi update các dòng trên để không lệch rowNumber)
-                const delRes = await fetch(CONFIG.WEB_APP_URL, {
-                    method: "POST",
-                    body: JSON.stringify({
-                        action: "deleteByRow",
-                        rowNumber: Number(rowNumber),
-                        context: "all",
-                        token: getToken()
-                    }),
-                    headers: { "Content-Type": "text/plain;charset=utf-8" }
-                });
-                const delJson = await delRes.json();
-                if (delJson.status !== "success") {
-                    throw new Error(delJson.message || "Lỗi khi xóa dòng thanh toán");
+            // Fallback tuần tự cho bản Apps Script cũ (nếu chưa deploy batchUndo)
+            if (!usedBatchUndo) {
+                for (let idx = 0; idx < linkedSettledRows.length; idx++) {
+                    const r = linkedSettledRows[idx];
+                    const upd = restorePayload[idx].updates;
+                    const updRes = await fetch(CONFIG.WEB_APP_URL, {
+                        method: "POST",
+                        body: JSON.stringify({
+                            action: "update",
+                            rowNumber: Number(r._sheetRowNumber),
+                            updates: upd,
+                            token: getToken()
+                        }),
+                        headers: { "Content-Type": "text/plain;charset=utf-8" }
+                    });
+                    const updJson = await updRes.json();
+                    if (updJson.status !== "success") {
+                        throw new Error(updJson.message || `Lỗi khi mở lại dòng #${r._sheetRowNumber}`);
+                    }
+                    r["Status"] = "";
+                    r["Ghi Chú"] = upd["Ghi Chú"];
+                    r["Ghi Chú thu"] = upd["Ghi Chú thu"];
                 }
-                const idx = farmData.findIndex(r => Number(r._sheetRowNumber) === Number(rowNumber));
-                if (idx > -1) farmData.splice(idx, 1);
-            } else {
-                // Dòng đơn hàng thu trực tiếp -> Giữ đơn hàng, reset Đã Thu & Status về chưa thu
-                const cleanedNote = stripSettlementTags(targetRow["Ghi Chú"] || "", "");
-                const updRes = await fetch(CONFIG.WEB_APP_URL, {
-                    method: "POST",
-                    body: JSON.stringify({
-                        action: "update",
-                        rowNumber: Number(rowNumber),
-                        updates: {
-                            "Status": "",
-                            "Đã Thu": "",
-                            "Ghi Chú": cleanedNote
-                        },
-                        token: getToken()
-                    }),
-                    headers: { "Content-Type": "text/plain;charset=utf-8" }
-                });
-                const updJson = await updRes.json();
-                if (updJson.status !== "success") {
-                    throw new Error(updJson.message || "Lỗi khi hoàn tác trạng thái thu của đơn hàng");
+
+                if (!item.hasOrderData) {
+                    const delRes = await fetch(CONFIG.WEB_APP_URL, {
+                        method: "POST",
+                        body: JSON.stringify({
+                            action: "deleteByRow",
+                            rowNumber: Number(rowNumber),
+                            context: "all",
+                            token: getToken()
+                        }),
+                        headers: { "Content-Type": "text/plain;charset=utf-8" }
+                    });
+                    const delJson = await delRes.json();
+                    if (delJson.status !== "success") {
+                        throw new Error(delJson.message || "Lỗi khi xóa dòng thanh toán");
+                    }
+                    const idx = farmData.findIndex(r => Number(r._sheetRowNumber) === Number(rowNumber));
+                    if (idx > -1) farmData.splice(idx, 1);
+                } else {
+                    const updRes = await fetch(CONFIG.WEB_APP_URL, {
+                        method: "POST",
+                        body: JSON.stringify({
+                            action: "update",
+                            rowNumber: Number(rowNumber),
+                            updates: {
+                                "Status": "",
+                                "Đã Thu": "",
+                                "Ghi Chú": directCleanedNote,
+                                "Ghi Chú thu": directCleanedNoteThu
+                            },
+                            token: getToken()
+                        }),
+                        headers: { "Content-Type": "text/plain;charset=utf-8" }
+                    });
+                    const updJson = await updRes.json();
+                    if (updJson.status !== "success") {
+                        throw new Error(updJson.message || "Lỗi khi hoàn tác trạng thái thu của đơn hàng");
+                    }
+                    targetRow["Status"] = "";
+                    targetRow["Đã Thu"] = "";
+                    targetRow["Ghi Chú"] = directCleanedNote;
+                    targetRow["Ghi Chú thu"] = directCleanedNoteThu;
                 }
-                targetRow["Status"] = "";
-                targetRow["Đã Thu"] = "";
-                targetRow["Ghi Chú"] = cleanedNote;
             }
 
             showToast(`Đã hoàn tác (Undo) khoản thu ${formatAuditVND(item.amount)} của ${buyer}!`, "success");
@@ -16599,10 +16657,6 @@ document.addEventListener("DOMContentLoaded", () => {
                 let queue = JSON.parse(localStorage.getItem('harvest_sync_queue') || '[]');
                 if (queue.length === 0) break;
 
-                const item = queue[0];
-                let success = false;
-                let response = null;
-
                 const indicator = document.getElementById('conn-status-indicator');
                 if (indicator) {
                     indicator.className = 'conn-status-badge status-syncing';
@@ -16616,6 +16670,54 @@ document.addEventListener("DOMContentLoaded", () => {
                     }
                     if (text) text.innerText = `Đang đồng bộ... (${queue.length} dòng)`;
                 }
+
+                // FAST BATCH PATH: Gom tối đa 40 dòng add / add_expense liên tiếp vào 1 request batchAdd duy nhất
+                const batchable = [];
+                for (let bi = 0; bi < queue.length && batchable.length < 40; bi++) {
+                    const qItem = queue[bi];
+                    if (qItem && (qItem.action === 'add' || qItem.action === 'add_expense')) {
+                        batchable.push(qItem);
+                    } else {
+                        break;
+                    }
+                }
+
+                if (batchable.length >= 2) {
+                    let batchDone = false;
+                    try {
+                        const batchItemsPayload = batchable.map(qItem => ({
+                            action: qItem.action,
+                            data: qItem.action === 'add_expense'
+                                ? (qItem.data || (qItem.payload ? qItem.payload.data : {}))
+                                : ((qItem.payload && qItem.payload.data) ? qItem.payload.data : (qItem.data || {}))
+                        }));
+                        const bRes = await fetch(CONFIG.WEB_APP_URL, {
+                            method: "POST",
+                            body: JSON.stringify({ action: "batchAdd", items: batchItemsPayload, token: getToken() }),
+                            headers: { "Content-Type": "text/plain;charset=utf-8" }
+                        });
+                        const bJson = await bRes.json();
+                        if (bJson && bJson.status === "success") {
+                            batchDone = true;
+                            const syncedIds = new Set(batchable.map(x => x.clientId).filter(Boolean));
+                            let uq = JSON.parse(localStorage.getItem('harvest_sync_queue') || '[]');
+                            if (syncedIds.size === batchable.length) {
+                                uq = uq.filter(x => !syncedIds.has(x.clientId));
+                            } else {
+                                uq = uq.slice(batchable.length);
+                            }
+                            localStorage.setItem('harvest_sync_queue', JSON.stringify(uq));
+                            continue;
+                        }
+                    } catch (bErr) {
+                        console.warn("batchAdd fallback to single-item sync:", bErr);
+                    }
+                    if (batchDone) continue;
+                }
+
+                const item = queue[0];
+                let success = false;
+                let response = null;
 
                 try {
                     let postBody = null;

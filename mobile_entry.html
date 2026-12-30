@@ -2196,6 +2196,42 @@ async function processSyncQueue() {
     updateSyncBadge();
 
     while (syncQueue.length > 0) {
+        // FAST BATCH PATH: Gom tối đa 40 dòng add / add_expense liên tiếp vào 1 request batchAdd
+        const batchable = [];
+        for (let bi = 0; bi < syncQueue.length && batchable.length < 40; bi++) {
+            const qIt = syncQueue[bi];
+            const act = qIt && qIt.payload ? qIt.payload.action : '';
+            if ((qIt.retryCount || 0) < 5 && (act === 'add' || act === 'add_expense')) {
+                batchable.push(qIt);
+            } else {
+                break;
+            }
+        }
+        if (batchable.length >= 2) {
+            try {
+                localStorage.setItem(lockKey, String(Date.now()));
+                const bRes = await callAPI({
+                    action: 'batchAdd',
+                    items: batchable.map(x => ({ action: x.payload.action, data: x.payload.data || {} }))
+                });
+                if (bRes && bRes.status === 'success') {
+                    const allTempIds = batchable.flatMap(x => x.tempRowIds || []).map(String);
+                    if (allTempIds.length > 0) {
+                        todayData.forEach(r => {
+                            if (allTempIds.includes(String(r._row))) r._isPendingSync = false;
+                        });
+                    }
+                    syncQueue.splice(0, batchable.length);
+                    localStorage.setItem('mobile_sync_queue', JSON.stringify(syncQueue));
+                    updateSyncBadge();
+                    renderReport();
+                    continue;
+                }
+            } catch (bErr) {
+                console.warn('[SyncQueue] batchAdd fallback to single:', bErr);
+            }
+        }
+
         const item = syncQueue[0];
         // Kiểm tra max retry (tránh item lỗi chặn mãi)
         if ((item.retryCount || 0) >= 5) {

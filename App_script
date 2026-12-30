@@ -321,6 +321,217 @@ function doPost(e) {
 
 
             // 5. MUTATION ACTIONS
+
+        } else if (action === "batchAdd") {
+            const items = Array.isArray(params.items) ? params.items : [];
+            if (items.length === 0) return returnJson({ "status": "success", "count": 0 });
+
+            const lastRow = sheet.getLastRow();
+            const tailSize = 300;
+            const startRow = Math.max(2, lastRow - tailSize + 1);
+            const tailCount = Math.max(0, lastRow - startRow + 1);
+            let tailDisp = tailCount > 0 ? sheet.getRange(startRow, 1, tailCount, headers.length).getDisplayValues() : [];
+
+            const colNgay = getColumnIdx(headers, "Ngày");
+            const colLoaiDT = getColumnIdx(headers, "Loại DT");
+            const colSL = getColumnIdx(headers, "Số lượng");
+            const colNguoiMua = getColumnIdx(headers, "Người Mua");
+            const colLoaiHoa = getColumnIdx(headers, "Phân Loại Bông");
+            const colDTBong = getColumnIdx(headers, "Doanh Thu Bông");
+            const colChiPhi = getColumnIdx(headers, "Chi Phí");
+            const colLoaiCP = getColumnIdx(headers, "Loại CP");
+            const colNoteCP1 = getColumnIdx(headers, "Ghi Chú Chi Phí");
+            const colNoteCP2 = getColumnIdx(headers, "Ghi Chú Chi Phí2");
+            const finalIdxNoteCP = colNoteCP1 > -1 ? colNoteCP1 : colNoteCP2;
+
+            // Latest date in tail to detect fast append-at-bottom case
+            let latestSheetDate = null;
+            for (let i = tailDisp.length - 1; i >= 0; i--) {
+                const rd = parseDisplayDate(tailDisp[i][colNgay]);
+                if (rd) { latestSheetDate = rd; break; }
+            }
+
+            // Build normalized row arrays and check if all can be fast-appended
+            const appendRows = [];
+            const fallbackSingleItems = [];
+            let earliestTouchedDate = null;
+
+            const trackDate = (dStr) => {
+                const d = parseDisplayDate(String(dStr || ""));
+                if (d && (!earliestTouchedDate || d < earliestTouchedDate)) earliestTouchedDate = d;
+                return d;
+            };
+
+            const buildRowArray = (itemAction, itemData) => {
+                if (itemAction === "add_expense") {
+                    return headers.map(h => {
+                        const normH = normalizeString(h);
+                        if (normH === "status") return "Xong";
+                        if (normH === "ghi chu chi phi" || normH === "ghi chu chi phi2") {
+                            return itemData["Ghi Chú Chi Phí"] || itemData["Ghi Chú Chi Phí2"] || "";
+                        }
+                        let val = itemData[h];
+                        if (val === undefined) {
+                            const matchKey = Object.keys(itemData).find(k => normalizeString(k) === normH);
+                            if (matchKey) val = itemData[matchKey];
+                        }
+                        return val || "";
+                    });
+                } else {
+                    const statusNorm = String(itemData["Status"] || itemData["status"] || "").trim().toLowerCase();
+                    const loaiDTNorm = String(itemData["Loại DT"] || itemData["loaiDT"] || "").trim().toLowerCase();
+                    if (statusNorm === "xong" && (itemData["Đã Thu"] === undefined || itemData["Đã Thu"] === null || itemData["Đã Thu"] === "")) {
+                        if (loaiDTNorm === "farm" || loaiDTNorm === "") {
+                            const dtBong = parseFloat(itemData["Doanh Thu Bông"]) || (parseFloat(itemData["Số lượng"]) * parseFloat(itemData["Giá"])) || 0;
+                            if (dtBong > 0) itemData["Đã Thu"] = dtBong;
+                        }
+                    }
+                    return headers.map(h => {
+                        const normH = normalizeString(h);
+                        let val = itemData[h];
+                        if (val === undefined) {
+                            const matchKey = Object.keys(itemData).find(k => normalizeString(k) === normH);
+                            if (matchKey) val = itemData[matchKey];
+                        }
+                        return val || "";
+                    });
+                }
+            };
+
+            const recentTailCheckStart = Math.max(0, tailDisp.length - 25);
+            for (let idx = 0; idx < items.length; idx++) {
+                const it = items[idx] || {};
+                const act = it.action || "add";
+                const dObj = it.data || {};
+                const dDate = trackDate(dObj["Ngày"]);
+
+                // Duplicate guard against last 25 rows on sheet
+                let isDup = false;
+                for (let i = tailDisp.length - 1; i >= recentTailCheckStart; i--) {
+                    if (act === "add_expense") {
+                        if (tailDisp[i][colNgay] === String(dObj["Ngày"]) &&
+                            tailDisp[i][colNguoiMua] === String(dObj["Người Mua"] || "") &&
+                            tailDisp[i][colLoaiCP] === String(dObj["Loại CP"] || "") &&
+                            String(tailDisp[i][colChiPhi]) === String(dObj["Chi Phí"] || "")) {
+                            isDup = true; break;
+                        }
+                    } else {
+                        if (tailDisp[i][colNgay] === String(dObj["Ngày"]) &&
+                            tailDisp[i][colNguoiMua] === String(dObj["Người Mua"] || "") &&
+                            tailDisp[i][colLoaiHoa] === String(dObj["Phân Loại Bông"] || "") &&
+                            String(tailDisp[i][colSL]) === String(dObj["Số lượng"] || "") &&
+                            String(tailDisp[i][colDTBong]) === String(dObj["Doanh Thu Bông"] || "")) {
+                            isDup = true; break;
+                        }
+                    }
+                }
+                if (isDup) continue;
+
+                // Fast path: date >= latestSheetDate -> append at bottom in 1 setValues() call
+                if (!latestSheetDate || !dDate || dDate >= latestSheetDate) {
+                    appendRows.push(buildRowArray(act, dObj));
+                    if (dDate && (!latestSheetDate || dDate > latestSheetDate)) latestSheetDate = dDate;
+                } else {
+                    fallbackSingleItems.push({ act, dObj, dDate, rowArr: buildRowArray(act, dObj) });
+                }
+            }
+
+            // Write all bottom-appended rows in ONE batch call!
+            if (appendRows.length > 0) {
+                const writeStart = sheet.getLastRow() + 1;
+                sheet.getRange(writeStart, 1, appendRows.length, headers.length).setValues(appendRows);
+            }
+
+            // Insert any back-dated rows in chronological order
+            if (fallbackSingleItems.length > 0) {
+                const fullNgayDisp = sheet.getRange(1, colNgay + 1, sheet.getLastRow(), 1).getDisplayValues();
+                for (let k = 0; k < fallbackSingleItems.length; k++) {
+                    const fi = fallbackSingleItems[k];
+                    let insertAfterRow = -1;
+                    for (let r = fullNgayDisp.length - 1; r >= 1; r--) {
+                        const rd = parseDisplayDate(fullNgayDisp[r][0]);
+                        if (rd && rd <= fi.dDate) { insertAfterRow = r + 1; break; }
+                    }
+                    if (insertAfterRow > 0 && insertAfterRow < fullNgayDisp.length) {
+                        sheet.insertRowAfter(insertAfterRow);
+                        sheet.getRange(insertAfterRow + 1, 1, 1, headers.length).setValues([fi.rowArr]);
+                        fullNgayDisp.splice(insertAfterRow, 0, [String(fi.dObj["Ngày"] || "")]);
+                    } else {
+                        const lr = sheet.getLastRow() + 1;
+                        sheet.getRange(lr, 1, 1, headers.length).setValues([fi.rowArr]);
+                        fullNgayDisp.push([String(fi.dObj["Ngày"] || "")]);
+                    }
+                }
+            }
+
+            if (earliestTouchedDate) recalculateFromDate(sheet, headers, earliestTouchedDate);
+            return returnJson({ "status": "success", "count": appendRows.length + fallbackSingleItems.length });
+
+        } else if (action === "batchUndo") {
+            const restoreRows = Array.isArray(params.restoreRows) ? params.restoreRows : [];
+            const deleteRowNumber = parseInt(params.deleteRowNumber) || 0;
+            const resetRow = params.resetRow || null;
+            const colNgay = getColumnIdx(headers, "Ngày");
+            let earliestDate = null;
+
+            const trackDateStr = (dStr) => {
+                const d = parseDisplayDate(String(dStr || ""));
+                if (d && (!earliestDate || d < earliestDate)) earliestDate = d;
+            };
+
+            const applyRowUpdates = (rowNum, updates) => {
+                if (!rowNum || rowNum < 2 || !updates) return;
+                const rng = sheet.getRange(rowNum, 1, 1, headers.length);
+                const rowVals = rng.getValues()[0];
+                const dateDisp = colNgay > -1 ? sheet.getRange(rowNum, colNgay + 1).getDisplayValue() : "";
+                trackDateStr(dateDisp);
+                for (let key in updates) {
+                    const colIdx = getColumnIdx(headers, key);
+                    if (colIdx > -1) rowVals[colIdx] = updates[key];
+                }
+                rng.setValues([rowVals]);
+            };
+
+            // 1. Restore linked settled rows (batch range optimization when contiguous or per-row single setValues)
+            if (restoreRows.length > 0) {
+                const validRows = restoreRows.filter(r => parseInt(r.rowNumber) >= 2);
+                if (validRows.length > 0) {
+                    const rowNums = validRows.map(r => parseInt(r.rowNumber));
+                    const minR = Math.min.apply(null, rowNums);
+                    const maxR = Math.max.apply(null, rowNums);
+                    // If span <= 400 rows, read & write the entire span in ONE batch call!
+                    if (maxR - minR <= 400) {
+                        const spanLen = maxR - minR + 1;
+                        const spanRng = sheet.getRange(minR, 1, spanLen, headers.length);
+                        const spanVals = spanRng.getValues();
+                        const spanDates = colNgay > -1 ? sheet.getRange(minR, colNgay + 1, spanLen, 1).getDisplayValues() : [];
+                        validRows.forEach(item => {
+                            const offset = parseInt(item.rowNumber) - minR;
+                            if (spanDates[offset]) trackDateStr(spanDates[offset][0]);
+                            const updates = item.updates || {};
+                            for (let key in updates) {
+                                const colIdx = getColumnIdx(headers, key);
+                                if (colIdx > -1) spanVals[offset][colIdx] = updates[key];
+                            }
+                        });
+                        spanRng.setValues(spanVals);
+                    } else {
+                        validRows.forEach(item => applyRowUpdates(parseInt(item.rowNumber), item.updates));
+                    }
+                }
+            }
+
+            // 2. Delete settlement row OR reset direct-payment row
+            if (deleteRowNumber >= 2) {
+                if (colNgay > -1) trackDateStr(sheet.getRange(deleteRowNumber, colNgay + 1).getDisplayValue());
+                sheet.deleteRow(deleteRowNumber);
+            } else if (resetRow && parseInt(resetRow.rowNumber) >= 2) {
+                applyRowUpdates(parseInt(resetRow.rowNumber), resetRow.updates);
+            }
+
+            if (earliestDate) recalculateFromDate(sheet, headers, earliestDate);
+            return returnJson({ "status": "success", "restored": restoreRows.length });
+
         } else if (action === "add") {
             const displayValues = sheet.getDataRange().getDisplayValues();
             let rowIndexToFill = -1;
@@ -437,9 +648,8 @@ function doPost(e) {
             const context = params.context || "all"; // all, adjustment, expense
             if (!rowNumber || rowNumber < 2) return returnJson({ "status": "error", "message": "Dòng không hợp lệ" });
 
-            const displayBefore = sheet.getDataRange().getDisplayValues();
             const colNgayD = headers.indexOf("Ngày");
-            const rowDateStr = rowNumber <= displayBefore.length ? displayBefore[rowNumber - 1][colNgayD] : null;
+            const rowDateStr = (colNgayD > -1 && rowNumber <= sheet.getLastRow()) ? sheet.getRange(rowNumber, colNgayD + 1).getDisplayValue() : null;
 
             if (context === "all") {
                 sheet.deleteRow(rowNumber);
@@ -582,12 +792,15 @@ function doPost(e) {
             let updatedRowDate = null;
 
             if (rowNumber && rowNumber >= 2) {
+                const rowRng = sheet.getRange(rowNumber, 1, 1, headers.length);
+                const rowVals = rowRng.getValues()[0];
                 for (let key in updates) {
                     const colIdx = getColumnIdx(headers, key);
-                    if (colIdx > -1) sheet.getRange(rowNumber, colIdx + 1).setValue(updates[key]);
+                    if (colIdx > -1) rowVals[colIdx] = updates[key];
                 }
-                const dispVals = sheet.getDataRange().getDisplayValues();
-                updatedRowDate = dispVals[rowNumber - 1][headers.indexOf("Ngày")];
+                rowRng.setValues([rowVals]);
+                const colNgayU = headers.indexOf("Ngày");
+                updatedRowDate = colNgayU > -1 ? sheet.getRange(rowNumber, colNgayU + 1).getDisplayValue() : null;
             } else {
                 const targetRow = params.targetRow;
                 const values = sheet.getDataRange().getValues();
@@ -642,6 +855,8 @@ function doPost(e) {
             let totalToPay = 0;
             let lastLoaiDT = "Farm";
             const touchedMonths = new Set();
+            const targetColNote = colGhiChuThu > -1 ? colGhiChuThu : colGhiChu;
+            const changedIndices = [];
 
             for (let i = 1; i < rawValues.length; i++) {
                 if (String(rawValues[i][colNguoiMua]).trim() === buyer &&
@@ -653,7 +868,6 @@ function doPost(e) {
                         (Array.isArray(dateStr) && dateStr.indexOf(dispValues[i][colNgay]) > -1);
 
                     if (isMatched) {
-                        // 1. Calculate remaining debt for this row
                         let revenue = 0;
                         const loaiDTValue = colLoaiDT > -1 ? String(rawValues[i][colLoaiDT]).trim() : "";
                         if (loaiDTValue === "Vựa") {
@@ -666,19 +880,35 @@ function doPost(e) {
                         const paid = parseFloat(rawValues[i][colDaThu]) || 0;
                         totalToPay += (revenue - paid);
 
-                        // 2. Mark old row as "Xong" but DO NOT add money here
-                        sheet.getRange(i + 1, colStatus + 1).setValue("Xong");
-                        const targetColNote = colGhiChuThu > -1 ? colGhiChuThu : colGhiChu;
+                        rawValues[i][colStatus] = "Xong";
                         if (targetColNote > -1) {
                             const oldNote = String(rawValues[i][targetColNote] || "").trim();
                             const noteSuffix = "[Chốt thanh toán ngày " + todayStr + "]";
-                            sheet.getRange(i + 1, targetColNote + 1).setValue(oldNote ? (oldNote + " | " + noteSuffix) : noteSuffix);
+                            rawValues[i][targetColNote] = oldNote ? (oldNote + " | " + noteSuffix) : noteSuffix;
                         }
+                        changedIndices.push(i);
 
                         const d = parseDisplayDate(dispValues[i][colNgay]);
                         if (d) touchedMonths.add(`${d.getFullYear()}-${d.getMonth() + 1}`);
                         updateCount++;
                     }
+                }
+            }
+
+            // Batch write Status and Note columns ONCE over only the touched slice
+            if (changedIndices.length > 0) {
+                const minIdx = changedIndices[0];
+                const maxIdx = changedIndices[changedIndices.length - 1];
+                const spanLen = maxIdx - minIdx + 1;
+                const statusSlice = [];
+                const noteSlice = [];
+                for (let r = minIdx; r <= maxIdx; r++) {
+                    statusSlice.push([rawValues[r][colStatus]]);
+                    if (targetColNote > -1) noteSlice.push([rawValues[r][targetColNote]]);
+                }
+                sheet.getRange(minIdx + 1, colStatus + 1, spanLen, 1).setValues(statusSlice);
+                if (targetColNote > -1) {
+                    sheet.getRange(minIdx + 1, targetColNote + 1, spanLen, 1).setValues(noteSlice);
                 }
             }
 
@@ -1524,14 +1754,23 @@ function recalculateFromDate(sheet, headers, date) {
         if (mo > 12) { mo = 1; yr++; }
     }
 
-    // ── WRITE ONCE ─────────────────────────────────────────────────────────────
-    if (Object.keys(allUpdates).length === 0) return;
+    // ── WRITE ONLY AFFECTED SLICE ──────────────────────────────────────────────
+    const updateKeys = Object.keys(allUpdates);
+    if (updateKeys.length === 0) return;
 
-    const cashCol = sheet.getRange(1, colCash + 1, rawValues.length, 1).getValues();
-    for (const rowIdx in allUpdates) {
-        cashCol[rowIdx][0] = allUpdates[rowIdx];
+    let minRowIdx = rawValues.length;
+    let maxRowIdx = 0;
+    for (let k = 0; k < updateKeys.length; k++) {
+        const idxNum = Number(updateKeys[k]);
+        if (idxNum < minRowIdx) minRowIdx = idxNum;
+        if (idxNum > maxRowIdx) maxRowIdx = idxNum;
     }
-    sheet.getRange(1, colCash + 1, rawValues.length, 1).setValues(cashCol);
+    const sliceLen = maxRowIdx - minRowIdx + 1;
+    const cashSlice = [];
+    for (let r = minRowIdx; r <= maxRowIdx; r++) {
+        cashSlice.push([allUpdates[r] !== undefined ? allUpdates[r] : rawValues[r][colCash]]);
+    }
+    sheet.getRange(minRowIdx + 1, colCash + 1, sliceLen, 1).setValues(cashSlice);
 }
 
 /**
