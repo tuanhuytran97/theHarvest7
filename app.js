@@ -16605,29 +16605,179 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     migrateLegacyMobileQueue();
 
+    const LOCAL_HISTORY_7D_KEY = 'harvest_update_history_7d';
+    const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+
+    function pruneAndReadLocalHistory7d() {
+        try {
+            const cutoff = Date.now() - SEVEN_DAYS_MS;
+            const list = JSON.parse(localStorage.getItem(LOCAL_HISTORY_7D_KEY) || '[]');
+            const fresh = Array.isArray(list) ? list.filter(x => (Number(x.timestamp) || 0) >= cutoff) : [];
+            if (fresh.length !== list.length) {
+                localStorage.setItem(LOCAL_HISTORY_7D_KEY, JSON.stringify(fresh));
+            }
+            return fresh;
+        } catch (_) { return []; }
+    }
+
+    function recordLocalUpdateHistory7d(postBody) {
+        try {
+            if (!postBody || !postBody.action) return;
+            const now = new Date();
+            const pad = n => String(n).padStart(2, '0');
+            const timeStr = `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+            const d = postBody.data || {};
+            let actionLabel = postBody.action;
+            let target = String(d['Người Mua'] || postBody.buyerName || (postBody.rowNumber ? ('Dòng #' + postBody.rowNumber) : '') || '');
+            let detail = '';
+            if (postBody.action === 'add') {
+                actionLabel = 'Thêm đơn / Giao dịch';
+                detail = [d['Ngày'] ? ('Ngày ' + d['Ngày']) : '', d['Phân Loại Bông'] ? ((d['Số lượng'] || '') + ' ' + d['Phân Loại Bông']) : '', d['Đã Thu'] ? ('Đã thu: ' + d['Đã Thu']) : '', d['Ghi Chú'] || ''].filter(Boolean).join(' · ');
+            } else if (postBody.action === 'add_expense') {
+                actionLabel = 'Thêm chi phí';
+                target = String(d['Loại CP'] || 'Chi Phí');
+                detail = `Ngày ${d['Ngày'] || ''} · ${d['Chi Phí'] || 0}${d['Ghi Chú Chi Phí'] ? ' · ' + d['Ghi Chú Chi Phí'] : ''}`;
+            } else if (postBody.action === 'bulkPay') {
+                actionLabel = 'Chốt thanh toán';
+                detail = postBody.isAllDates ? 'Thanh toán HẾT' : ('Thu ngày ' + (Array.isArray(postBody.dateStr) ? postBody.dateStr.join(', ') : (postBody.dateStr || '')));
+            } else if (postBody.action === 'recordPayment') {
+                actionLabel = 'Thu tiền ngày';
+                detail = `Ngày ${postBody.dateStr || ''} · ${postBody.amount || 0}`;
+            } else if (postBody.action === 'settleCumulative') {
+                actionLabel = 'Gạch nợ lũy kế';
+                detail = `Đến ngày ${postBody.endDateStr || ''} · ${postBody.amount || 0}`;
+            } else if (postBody.action === 'batchUndo') {
+                actionLabel = 'Hoàn tác (Undo)';
+                const rc = Array.isArray(postBody.restoreRows) ? postBody.restoreRows.length : 0;
+                target = postBody.deleteRowNumber ? ('Xóa dòng #' + postBody.deleteRowNumber) : ('Reset dòng #' + (postBody.resetRow ? postBody.resetRow.rowNumber : '?'));
+                detail = `Mở lại ${rc} dòng toa nợ`;
+            } else if (postBody.action === 'update') {
+                actionLabel = 'Cập nhật dòng';
+                detail = Object.keys(postBody.updates || {}).map(k => `${k}: ${postBody.updates[k]}`).join(' | ');
+            } else if (postBody.action === 'deleteByRow') {
+                actionLabel = 'Xóa dòng';
+                detail = 'Ngữ cảnh: ' + (postBody.context || 'all');
+            }
+            const fresh = pruneAndReadLocalHistory7d();
+            fresh.unshift({
+                timeStr,
+                timestamp: now.getTime(),
+                user: postBody._userName || getUserName() || 'Admin',
+                action: actionLabel,
+                target,
+                detail,
+                clientId: postBody._clientId || ''
+            });
+            localStorage.setItem(LOCAL_HISTORY_7D_KEY, JSON.stringify(fresh.slice(0, 500)));
+        } catch (_) {}
+    }
+
+    let cachedUpdateHistoryLogs = [];
+
+    window.renderUpdateHistoryList = function () {
+        const listEl = document.getElementById('update-history-list');
+        if (!listEl) return;
+        const q = normalizeSearchText(document.getElementById('update-history-search')?.value || '');
+        const rows = (cachedUpdateHistoryLogs || []).filter(r => {
+            if (!q) return true;
+            return normalizeSearchText(`${r.timeStr} ${r.user} ${r.action} ${r.target} ${r.detail}`).includes(q);
+        });
+        if (rows.length === 0) {
+            listEl.innerHTML = '<div style="text-align:center; padding:2.2rem 1rem; color:#64748b; font-weight:600;">Chưa có lịch sử cập nhật nào trong 7 ngày gần nhất.</div>';
+            return;
+        }
+        listEl.innerHTML = rows.map(r => {
+            const act = String(r.action || '');
+            let badgeBg = '#eef2ff', badgeColor = '#4338ca';
+            if (act.includes('Xóa') || act.includes('Hoàn tác')) { badgeBg = '#fff1f2'; badgeColor = '#be123c'; }
+            else if (act.includes('Thêm')) { badgeBg = '#ecfdf5'; badgeColor = '#047857'; }
+            else if (act.includes('Chốt') || act.includes('Thu') || act.includes('Gạch')) { badgeBg = '#f0f9ff'; badgeColor = '#0369a1'; }
+            return `
+                <div style="border:1px solid #e2e8f0; border-radius:12px; padding:10px 14px; background:#f8fafc; display:flex; flex-direction:column; gap:4px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                        <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
+                            <span style="font-size:0.72rem; font-weight:800; padding:2px 9px; border-radius:999px; background:${badgeBg}; color:${badgeColor};">${escapeHtmlAttr(act)}</span>
+                            ${r.target ? `<span style="font-weight:800; font-size:0.86rem; color:#0f172a;">${escapeHtmlAttr(r.target)}</span>` : ''}
+                        </div>
+                        <div style="font-size:0.74rem; color:#64748b; font-weight:700;">
+                            👤 ${escapeHtmlAttr(r.user || 'Hệ thống')} · 🕒 ${escapeHtmlAttr(r.timeStr || '')}
+                        </div>
+                    </div>
+                    ${r.detail ? `<div style="font-size:0.8rem; color:#475569; font-weight:500; word-break:break-word;">${escapeHtmlAttr(r.detail)}</div>` : ''}
+                </div>`;
+        }).join('');
+    };
+
+    window.loadUpdateHistory7Days = async function (showLoading) {
+        const listEl = document.getElementById('update-history-list');
+        if (showLoading && listEl) {
+            listEl.innerHTML = '<div style="text-align:center; padding:2rem; color:#64748b; font-weight:600;"><i class="fa-solid fa-spinner fa-spin"></i> Đang tải lịch sử 7 ngày từ Google Sheet...</div>';
+        }
+        const localLogs = pruneAndReadLocalHistory7d();
+        cachedUpdateHistoryLogs = localLogs;
+        if (!showLoading) window.renderUpdateHistoryList();
+
+        if (!isConfigured() || !navigator.onLine) {
+            window.renderUpdateHistoryList();
+            return;
+        }
+        try {
+            const res = await fetch(CONFIG.WEB_APP_URL, {
+                method: 'POST',
+                body: JSON.stringify({ action: 'get_update_history', token: getToken() }),
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' }
+            });
+            const json = await res.json();
+            if (json && json.status === 'success' && Array.isArray(json.logs)) {
+                cachedUpdateHistoryLogs = json.logs;
+                localStorage.setItem(LOCAL_HISTORY_7D_KEY, JSON.stringify(json.logs.slice(0, 500)));
+            }
+        } catch (err) {
+            console.warn('Load 7d history fallback to local:', err);
+        }
+        window.renderUpdateHistoryList();
+    };
+
+    window.openUpdateHistoryModal = function () {
+        const m = document.getElementById('update-history-modal');
+        if (!m) return;
+        if (!m._backdropBound) {
+            m.addEventListener('click', ev => { if (ev.target === m) window.closeUpdateHistoryModal(); });
+            m._backdropBound = true;
+        }
+        m.style.display = 'flex';
+        window.loadUpdateHistory7Days(true);
+    };
+
+    window.closeUpdateHistoryModal = function () {
+        const m = document.getElementById('update-history-modal');
+        if (m) m.style.display = 'none';
+    };
+
     function buildQueuePostBody(item) {
         const cid = item.clientId || item.id || ('CID_' + Date.now());
         const tok = getToken();
+        const uname = getUserName() || '';
         if (item.action === 'add' && item.payload) {
-            return { ...item.payload, _clientId: cid, token: tok };
+            return { ...item.payload, _clientId: cid, _userName: uname, token: tok };
         }
         if (item.action === 'add_expense') {
-            return { action: 'add_expense', data: item.data || (item.payload ? item.payload.data : {}), _clientId: cid, token: tok };
+            return { action: 'add_expense', data: item.data || (item.payload ? item.payload.data : {}), _clientId: cid, _userName: uname, token: tok };
         }
         if (item.action === 'delete') {
-            return { action: 'deleteByRow', rowNumber: item.rowNumber, context: item.context, _clientId: cid, token: tok };
+            return { action: 'deleteByRow', rowNumber: item.rowNumber, context: item.context, _clientId: cid, _userName: uname, token: tok };
         }
         if (item.action === 'delete_by_ref') {
-            return { action: 'deleteByRef', refTag: item.refTag, _clientId: cid, token: tok };
+            return { action: 'deleteByRef', refTag: item.refTag, _clientId: cid, _userName: uname, token: tok };
         }
         if (item.action === 'update') {
-            return { action: 'update', rowNumber: item.rowNumber, updates: item.updates, _clientId: cid, token: tok };
+            return { action: 'update', rowNumber: item.rowNumber, updates: item.updates, _clientId: cid, _userName: uname, token: tok };
         }
         if (item.payload && typeof item.payload === 'object') {
-            return { ...item.payload, _clientId: cid, token: tok };
+            return { ...item.payload, _clientId: cid, _userName: uname, token: tok };
         }
         if (item.action) {
-            return { ...item, _clientId: cid, token: tok };
+            return { ...item, _clientId: cid, _userName: uname, token: tok };
         }
         return null;
     }
@@ -16765,6 +16915,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
                 if (success) {
                     syncedAny = true;
+                    try { recordLocalUpdateHistory7d(buildQueuePostBody(item)); } catch (_) {}
                     let updatedQueue = JSON.parse(localStorage.getItem(UNIFIED_QUEUE_KEY) || '[]');
                     if (updatedQueue.length > 0) {
                         const first = updatedQueue[0];

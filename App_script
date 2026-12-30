@@ -114,11 +114,16 @@ function doPost(e) {
 
         const output = _doPostCore(e);
 
-        if (!isReadOnly && clientId && output && typeof output.getContent === "function") {
+        if (!isReadOnly && output && typeof output.getContent === "function") {
             try {
                 const parsedOut = JSON.parse(output.getContent());
                 if (parsedOut && parsedOut.status === "success") {
-                    CacheService.getScriptCache().put("cid_" + clientId, "1", 600);
+                    if (clientId) {
+                        CacheService.getScriptCache().put("cid_" + clientId, "1", 600);
+                    }
+                    if (!parsedOut.deduplicated) {
+                        try { logUpdateHistory7Days(params, parsedOut); } catch (_logErr) {}
+                    }
                 }
             } catch (_) {}
         }
@@ -138,6 +143,30 @@ function _doPostCore(e) {
         const action = params.action;
         const config = readConfig();
         const users = getUsersFromConfig(config);
+
+        // 0. LẤY LỊCH SỬ CẬP NHẬT 7 NGÀY GẦN NHẤT
+        if (action === "get_update_history") {
+            const histSheet = getOrCreateUpdateHistorySheet();
+            cleanupOldUpdateHistory(histSheet);
+            const lastRow = histSheet.getLastRow();
+            const logs = [];
+            if (lastRow >= 2) {
+                const vals = histSheet.getRange(2, 1, lastRow - 1, 7).getDisplayValues();
+                const rawTs = histSheet.getRange(2, 2, lastRow - 1, 1).getValues();
+                for (let i = vals.length - 1; i >= 0; i--) {
+                    logs.push({
+                        timeStr: vals[i][0],
+                        timestamp: Number(rawTs[i][0]) || 0,
+                        user: vals[i][2],
+                        action: vals[i][3],
+                        target: vals[i][4],
+                        detail: vals[i][5],
+                        clientId: vals[i][6]
+                    });
+                }
+            }
+            return returnJson({ "status": "success", "logs": logs });
+        }
 
         // 1. ĐĂNG NHẬP
         if (action === "login") {
@@ -2086,4 +2115,130 @@ function getColumnIdx(headers, colName) {
 function normalizeString(str) {
     if (!str) return "";
     return String(str).toLowerCase().trim();
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  LỊCH SỬ CẬP NHẬT 7 NGÀY GẦN NHẤT (TỰ ĐỘNG XÓA QUÁ 7 NGÀY)
+// ═══════════════════════════════════════════════════════════════════════════
+const UPDATE_HISTORY_SHEET_NAME = "LichSu_CapNhat_7Ngay";
+const UPDATE_HISTORY_RETENTION_DAYS = 7;
+
+function getOrCreateUpdateHistorySheet() {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    let hs = ss.getSheetByName(UPDATE_HISTORY_SHEET_NAME);
+    if (!hs) {
+        hs = ss.insertSheet(UPDATE_HISTORY_SHEET_NAME);
+        hs.appendRow(["Thời Gian", "Timestamp", "Người Thực Hiện", "Hành Động", "Đối Tượng", "Chi Tiết Thay Đổi", "Mã Giao Dịch"]);
+        hs.getRange(1, 1, 1, 7).setFontWeight("bold").setBackground("#1e293b").setFontColor("#ffffff");
+        hs.setFrozenRows(1);
+    }
+    return hs;
+}
+
+/**
+ * Tự động xóa các dòng lịch sử cũ hơn 7 ngày (tính từ thời điểm hiện tại).
+ * Vì các dòng được ghi nối tiếp theo thứ tự thời gian, chỉ cần đếm từ dòng 2
+ * xuống đến dòng đầu tiên còn hạn và xóa 1 lần bằng deleteRows().
+ */
+function cleanupOldUpdateHistory(histSheet) {
+    const hs = histSheet || getOrCreateUpdateHistorySheet();
+    const lastRow = hs.getLastRow();
+    if (lastRow < 2) return 0;
+
+    const cutoffMs = Date.now() - (UPDATE_HISTORY_RETENTION_DAYS * 24 * 60 * 60 * 1000);
+    const tsCol = hs.getRange(2, 2, lastRow - 1, 1).getValues();
+    let expiredCount = 0;
+    for (let i = 0; i < tsCol.length; i++) {
+        const ts = Number(tsCol[i][0]) || 0;
+        if (ts > 0 && ts < cutoffMs) {
+            expiredCount++;
+        } else {
+            break;
+        }
+    }
+    if (expiredCount > 0) {
+        hs.deleteRows(2, expiredCount);
+    }
+    return expiredCount;
+}
+
+function logUpdateHistory7Days(params, resObj) {
+    if (!params) return;
+    const action = String(params.action || "");
+    const ignored = ["login", "register", "get_update_history", "save_todo_task", "delete_todo_task"];
+    if (!action || ignored.indexOf(action) > -1) return;
+
+    const hs = getOrCreateUpdateHistorySheet();
+    const now = new Date();
+    const timeStr = Utilities.formatDate(now, "GMT+7", "dd/MM/yyyy HH:mm:ss");
+    const tsMs = now.getTime();
+    const user = String(params._userName || params.userName || params.user || "Hệ thống").trim();
+    const clientId = String(params._clientId || "").trim();
+
+    let actionLabel = action;
+    let target = "";
+    let detail = "";
+
+    const d = params.data || {};
+    if (action === "add") {
+        actionLabel = "Thêm đơn / Giao dịch";
+        target = String(d["Người Mua"] || d["Loại DT"] || "");
+        const parts = [];
+        if (d["Ngày"]) parts.push("Ngày " + d["Ngày"]);
+        if (d["Phân Loại Bông"]) parts.push((d["Số lượng"] || "") + " " + d["Phân Loại Bông"]);
+        if (d["Doanh Thu Bông"]) parts.push("DT: " + d["Doanh Thu Bông"]);
+        if (d["Tiền Phải Thu"]) parts.push("Phải thu: " + d["Tiền Phải Thu"]);
+        if (d["Đã Thu"]) parts.push("Đã thu: " + d["Đã Thu"]);
+        if (d["Ghi Chú"]) parts.push(String(d["Ghi Chú"]).slice(0, 80));
+        detail = parts.join(" · ");
+    } else if (action === "add_expense") {
+        actionLabel = "Thêm chi phí";
+        target = String(d["Loại CP"] || "Chi Phí");
+        detail = "Ngày " + (d["Ngày"] || "") + " · Số tiền: " + (d["Chi Phí"] || 0) + (d["Ghi Chú Chi Phí"] ? (" · " + String(d["Ghi Chú Chi Phí"]).slice(0, 80)) : "");
+    } else if (action === "batchAdd") {
+        const items = Array.isArray(params.items) ? params.items : [];
+        actionLabel = "Thêm hàng loạt (" + items.length + " dòng)";
+        const firstData = (items[0] && items[0].data) ? items[0].data : {};
+        target = String(firstData["Người Mua"] || firstData["Loại CP"] || "Nhiều mục");
+        detail = "Ngày " + (firstData["Ngày"] || "") + " · Đã ghi " + (resObj.count || items.length) + " dòng";
+    } else if (action === "update") {
+        actionLabel = "Cập nhật dòng";
+        target = "Dòng #" + (params.rowNumber || "?");
+        const upd = params.updates || {};
+        detail = Object.keys(upd).map(k => k + ": " + String(upd[k]).slice(0, 40)).join(" | ");
+    } else if (action === "deleteByRow") {
+        actionLabel = "Xóa dòng";
+        target = "Dòng #" + (params.rowNumber || "?");
+        detail = "Ngữ cảnh: " + (params.context || "all");
+    } else if (action === "bulkPay") {
+        actionLabel = "Chốt thanh toán";
+        target = String(params.buyerName || "");
+        detail = (params.isAllDates ? "Thanh toán HẾT" : ("Thu ngày " + (Array.isArray(params.dateStr) ? params.dateStr.join(", ") : (params.dateStr || "")))) +
+            (resObj.amount ? (" · Số tiền: " + resObj.amount) : "") +
+            (resObj.count ? (" (" + resObj.count + " dòng)") : "");
+    } else if (action === "recordPayment") {
+        actionLabel = "Thu tiền ngày";
+        target = String(params.buyerName || "");
+        detail = "Ngày " + (params.dateStr || "") + " · Số tiền: " + (params.amount || 0);
+    } else if (action === "settleCumulative") {
+        actionLabel = "Gạch nợ lũy kế";
+        target = String(params.buyerName || "");
+        detail = "Đến ngày " + (params.endDateStr || "") + " · Thực thu: " + (params.amount || 0);
+    } else if (action === "batchUndo") {
+        actionLabel = "Hoàn tác (Undo)";
+        const rCount = Array.isArray(params.restoreRows) ? params.restoreRows.length : 0;
+        target = params.deleteRowNumber ? ("Xóa dòng #" + params.deleteRowNumber) : ("Reset dòng #" + (params.resetRow ? params.resetRow.rowNumber : "?"));
+        detail = "Mở lại " + rCount + " dòng toa nợ";
+    } else if (action === "save_adjustment") {
+        actionLabel = "Thu chi bất thường";
+        target = String(d["Ngày"] || "");
+        detail = "Số tiền: " + (d["amount"] || 0) + (d["Ghi Chú"] ? (" · " + d["Ghi Chú"]) : "");
+    } else {
+        target = String(params.buyerName || params.rowNumber || "");
+        detail = JSON.stringify(d || {}).slice(0, 120);
+    }
+
+    hs.appendRow([timeStr, tsMs, user, actionLabel, target, detail, clientId]);
+    cleanupOldUpdateHistory(hs);
 }

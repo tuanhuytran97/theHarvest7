@@ -2211,13 +2211,14 @@ function updateSyncBadge() {
 
 function _buildMobileQueuePayload(item) {
     const cid = item.clientId || item.id || _makeTempId('cid');
+    const uname = sessionStorage.getItem('m_name') || localStorage.getItem('mobile_saved_name') || 'Mobile';
     if (item.payload && typeof item.payload === 'object') {
-        return { ...item.payload, _clientId: cid };
+        return { ...item.payload, _clientId: cid, _userName: uname };
     }
     if (item.action === 'add_expense') {
-        return { action: 'add_expense', data: item.data || {}, _clientId: cid };
+        return { action: 'add_expense', data: item.data || {}, _clientId: cid, _userName: uname };
     }
-    return { ...item, _clientId: cid };
+    return { ...item, _clientId: cid, _userName: uname };
 }
 
 async function processSyncQueue() {
