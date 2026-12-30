@@ -5159,6 +5159,32 @@ document.addEventListener("DOMContentLoaded", () => {
         return s.replace(/^\s*\|\s*|\s*\|\s*$/g, '').trim();
     }
 
+    function enqueueDebtBgAction(action, payload) {
+        const clientId = 'BG_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+        const queue = JSON.parse(localStorage.getItem('harvest_sync_queue') || '[]');
+        queue.push({ action, payload, clientId });
+        localStorage.setItem('harvest_sync_queue', JSON.stringify(queue));
+        if (typeof updateConnectionStatus === 'function') updateConnectionStatus();
+        if (typeof processSyncQueue === 'function') {
+            setTimeout(() => processSyncQueue(), 0);
+        }
+        return clientId;
+    }
+
+    function appendTagToThuNote(oldNote, tag) {
+        const clean = String(oldNote || '').trim();
+        if (!clean) return tag;
+        if (clean.includes(tag)) return clean;
+        return clean + ' | ' + tag;
+    }
+
+    function refreshAllDebtViewsInstant() {
+        if (typeof renderDebtTable === 'function') renderDebtTable();
+        if (currentDebtSubTab === 'audit' && typeof renderDebtAudit === 'function') renderDebtAudit();
+        if (typeof updateCashInHand === 'function') updateCashInHand();
+        if (typeof applyFiltersAndRender === 'function') applyFiltersAndRender();
+    }
+
     async function undoDebtAuditItem(rowNumber) {
         if (!isAuthorizedForDebt()) {
             alert("Bạn không có quyền thực hiện hoàn tác (Undo) khoản thu!");
@@ -5274,151 +5300,53 @@ document.addEventListener("DOMContentLoaded", () => {
 
         if (!confirm(confirmMsg)) return;
 
-        document.body.style.cursor = 'wait';
-        try {
-            showToast(`Đang hoàn tác khoản thu ${formatAuditVND(item.amount)} của ${buyer}...`, "info");
+        // 1. Cập nhật ngay lập tức trên giao diện (Optimistic UI - 0ms)
+        const restorePayload = linkedSettledRows.map(r => ({
+            rowNumber: Number(r._sheetRowNumber),
+            updates: {
+                "Status": "",
+                "Ghi Chú": stripSettlementTags(r["Ghi Chú"] || "", settleDateStr),
+                "Ghi Chú thu": stripSettlementTags(r["Ghi Chú thu"] || r["Ghi Chú Thu"] || "", settleDateStr)
+            }
+        }));
+        const directCleanedNote = item.hasOrderData ? stripSettlementTags(targetRow["Ghi Chú"] || "", "") : "";
+        const directCleanedNoteThu = item.hasOrderData ? stripSettlementTags(targetRow["Ghi Chú thu"] || targetRow["Ghi Chú Thu"] || "", "") : "";
 
-            // Tối ưu tốc độ: Gửi 1 request batchUndo duy nhất (tự động fallback nếu Apps Script chưa deploy bản mới)
-            const restorePayload = linkedSettledRows.map(r => ({
-                rowNumber: Number(r._sheetRowNumber),
+        linkedSettledRows.forEach((r, idx) => {
+            r["Status"] = "";
+            r["Ghi Chú"] = restorePayload[idx].updates["Ghi Chú"];
+            r["Ghi Chú thu"] = restorePayload[idx].updates["Ghi Chú thu"];
+        });
+        if (!item.hasOrderData) {
+            const idx = farmData.findIndex(r => Number(r._sheetRowNumber) === Number(rowNumber));
+            if (idx > -1) farmData.splice(idx, 1);
+        } else {
+            targetRow["Status"] = "";
+            targetRow["Đã Thu"] = "";
+            targetRow["Ghi Chú"] = directCleanedNote;
+            targetRow["Ghi Chú thu"] = directCleanedNoteThu;
+        }
+
+        // 2. Đẩy vào Queue đồng bộ ngầm lên Google Sheet
+        enqueueDebtBgAction('batchUndo', {
+            action: 'batchUndo',
+            restoreRows: restorePayload,
+            deleteRowNumber: !item.hasOrderData ? Number(rowNumber) : 0,
+            resetRow: item.hasOrderData ? {
+                rowNumber: Number(rowNumber),
                 updates: {
                     "Status": "",
-                    "Ghi Chú": stripSettlementTags(r["Ghi Chú"] || "", settleDateStr),
-                    "Ghi Chú thu": stripSettlementTags(r["Ghi Chú thu"] || r["Ghi Chú Thu"] || "", settleDateStr)
+                    "Đã Thu": "",
+                    "Ghi Chú": directCleanedNote,
+                    "Ghi Chú thu": directCleanedNoteThu
                 }
-            }));
-            const directCleanedNote = item.hasOrderData ? stripSettlementTags(targetRow["Ghi Chú"] || "", "") : "";
-            const directCleanedNoteThu = item.hasOrderData ? stripSettlementTags(targetRow["Ghi Chú thu"] || targetRow["Ghi Chú Thu"] || "", "") : "";
+            } : null
+        });
 
-            let usedBatchUndo = false;
-            try {
-                const batchRes = await fetch(CONFIG.WEB_APP_URL, {
-                    method: "POST",
-                    body: JSON.stringify({
-                        action: "batchUndo",
-                        restoreRows: restorePayload,
-                        deleteRowNumber: !item.hasOrderData ? Number(rowNumber) : 0,
-                        resetRow: item.hasOrderData ? {
-                            rowNumber: Number(rowNumber),
-                            updates: {
-                                "Status": "",
-                                "Đã Thu": "",
-                                "Ghi Chú": directCleanedNote,
-                                "Ghi Chú thu": directCleanedNoteThu
-                            }
-                        } : null,
-                        token: getToken()
-                    }),
-                    headers: { "Content-Type": "text/plain;charset=utf-8" }
-                });
-                const batchJson = await batchRes.json();
-                if (batchJson.status === "success") {
-                    usedBatchUndo = true;
-                    linkedSettledRows.forEach((r, idx) => {
-                        r["Status"] = "";
-                        r["Ghi Chú"] = restorePayload[idx].updates["Ghi Chú"];
-                        r["Ghi Chú thu"] = restorePayload[idx].updates["Ghi Chú thu"];
-                    });
-                    if (!item.hasOrderData) {
-                        const idx = farmData.findIndex(r => Number(r._sheetRowNumber) === Number(rowNumber));
-                        if (idx > -1) farmData.splice(idx, 1);
-                    } else {
-                        targetRow["Status"] = "";
-                        targetRow["Đã Thu"] = "";
-                        targetRow["Ghi Chú"] = directCleanedNote;
-                        targetRow["Ghi Chú thu"] = directCleanedNoteThu;
-                    }
-                } else if (!String(batchJson.message || "").toLowerCase().includes("unknown")) {
-                    throw new Error(batchJson.message || "Lỗi khi hoàn tác khoản thu");
-                }
-            } catch (batchErr) {
-                if (usedBatchUndo || !String(batchErr.message || "").toLowerCase().includes("unknown")) {
-                    // Nếu là lỗi thật (không phải do Apps Script cũ chưa hỗ trợ batchUndo), báo lỗi ngay
-                    if (!String(batchErr.message || "").toLowerCase().includes("unknown") && String(batchErr.message || "").trim() !== "") {
-                        throw batchErr;
-                    }
-                }
-            }
-
-            // Fallback tuần tự cho bản Apps Script cũ (nếu chưa deploy batchUndo)
-            if (!usedBatchUndo) {
-                for (let idx = 0; idx < linkedSettledRows.length; idx++) {
-                    const r = linkedSettledRows[idx];
-                    const upd = restorePayload[idx].updates;
-                    const updRes = await fetch(CONFIG.WEB_APP_URL, {
-                        method: "POST",
-                        body: JSON.stringify({
-                            action: "update",
-                            rowNumber: Number(r._sheetRowNumber),
-                            updates: upd,
-                            token: getToken()
-                        }),
-                        headers: { "Content-Type": "text/plain;charset=utf-8" }
-                    });
-                    const updJson = await updRes.json();
-                    if (updJson.status !== "success") {
-                        throw new Error(updJson.message || `Lỗi khi mở lại dòng #${r._sheetRowNumber}`);
-                    }
-                    r["Status"] = "";
-                    r["Ghi Chú"] = upd["Ghi Chú"];
-                    r["Ghi Chú thu"] = upd["Ghi Chú thu"];
-                }
-
-                if (!item.hasOrderData) {
-                    const delRes = await fetch(CONFIG.WEB_APP_URL, {
-                        method: "POST",
-                        body: JSON.stringify({
-                            action: "deleteByRow",
-                            rowNumber: Number(rowNumber),
-                            context: "all",
-                            token: getToken()
-                        }),
-                        headers: { "Content-Type": "text/plain;charset=utf-8" }
-                    });
-                    const delJson = await delRes.json();
-                    if (delJson.status !== "success") {
-                        throw new Error(delJson.message || "Lỗi khi xóa dòng thanh toán");
-                    }
-                    const idx = farmData.findIndex(r => Number(r._sheetRowNumber) === Number(rowNumber));
-                    if (idx > -1) farmData.splice(idx, 1);
-                } else {
-                    const updRes = await fetch(CONFIG.WEB_APP_URL, {
-                        method: "POST",
-                        body: JSON.stringify({
-                            action: "update",
-                            rowNumber: Number(rowNumber),
-                            updates: {
-                                "Status": "",
-                                "Đã Thu": "",
-                                "Ghi Chú": directCleanedNote,
-                                "Ghi Chú thu": directCleanedNoteThu
-                            },
-                            token: getToken()
-                        }),
-                        headers: { "Content-Type": "text/plain;charset=utf-8" }
-                    });
-                    const updJson = await updRes.json();
-                    if (updJson.status !== "success") {
-                        throw new Error(updJson.message || "Lỗi khi hoàn tác trạng thái thu của đơn hàng");
-                    }
-                    targetRow["Status"] = "";
-                    targetRow["Đã Thu"] = "";
-                    targetRow["Ghi Chú"] = directCleanedNote;
-                    targetRow["Ghi Chú thu"] = directCleanedNoteThu;
-                }
-            }
-
-            showToast(`Đã hoàn tác (Undo) khoản thu ${formatAuditVND(item.amount)} của ${buyer}!`, "success");
-            renderDebtAudit();
-            if (typeof applyFiltersAndRender === 'function') applyFiltersAndRender();
-            const syncBtnGlobal = document.getElementById('sync-gsheet-btn');
-            if (syncBtnGlobal) syncBtnGlobal.click();
-        } catch (err) {
-            console.error(err);
-            alert("Lỗi khi hoàn tác khoản thu: " + err.message);
-        } finally {
-            document.body.style.cursor = 'default';
-        }
+        showToast(`Đã hoàn tác (Undo) ${formatAuditVND(item.amount)} của ${buyer} — Đang lưu ngầm!`, "success");
+        renderDebtAudit();
+        if (typeof updateCashInHand === 'function') updateCashInHand();
+        if (typeof applyFiltersAndRender === 'function') applyFiltersAndRender();
     }
     window.undoDebtAuditItem = undoDebtAuditItem;
 
@@ -6485,74 +6413,79 @@ document.addEventListener("DOMContentLoaded", () => {
 
         try {
             const now = new Date();
-            const dateStr = `${now.getDate().toString().padStart(2, '0')}/${(now.getMonth() + 1).toString().padStart(2, '0')}/${now.getFullYear()}`;
-            const timeStr = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}:${now.getSeconds().toString().padStart(2, '0')}`;
+            const fullDateStr = `${now.getDate().toString().padStart(2, '0')}/${(now.getMonth() + 1).toString().padStart(2, '0')}/${now.getFullYear()}`;
+            const fullTimeStr = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}:${now.getSeconds().toString().padStart(2, '0')}`;
+            const buyerName = currentSelectedBuyer.name;
+            const buyerLoaiDT = currentSelectedBuyer.isVua ? "Vựa" : "Farm";
 
             if (isFull) {
-                showToast(`Đang thanh toán HẾT cho ${currentSelectedBuyer.name}...`, "info");
-                const response = await fetch(CONFIG.WEB_APP_URL, {
-                    method: "POST",
-                    body: JSON.stringify({
-                        action: "bulkPay",
-                        buyerName: currentSelectedBuyer.name,
-                        isAllDates: true,
-                        token: getToken()
-                    }),
-                    headers: { "Content-Type": "text/plain;charset=utf-8" }
-                });
-                const result = await response.json();
-                if (result.status === "success") {
-                    showToast(`Thành công! Đã xử lý ${result.count} đơn hàng.`, "success");
-                } else {
-                    throw new Error(result.message);
-                }
-            } else {
-                // Thanh toán một phần: Tạo hàng mới, status để "", nội dung thanh toán một phần ngày xxxxx, đã thu, các hàng khác giữ nguyên
-                showToast(`Đang ghi nhận thanh toán một phần ${formatCurrency(amountToPay)}...`, "info");
-
-                const now = new Date();
-                const fullDateStr = `${now.getDate().toString().padStart(2, '0')}/${(now.getMonth() + 1).toString().padStart(2, '0')}/${now.getFullYear()}`;
-                const fullTimeStr = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}:${now.getSeconds().toString().padStart(2, '0')}`;
-
-                const payload = {
-                    action: "add",
-                    token: getToken(),
-                    data: {
-                        "Ngày": fullDateStr,
-                        "Status": "",
-                        "Người Mua": currentSelectedBuyer.name,
-                        "Số lượng": "",
-                        "Giá": "",
-                        "Doanh Thu Bông": "",
-                        "Phân Loại Bông": "",
-                        "Ghi Chú": `Thanh toán một phần ngày ${fullDateStr} ${fullTimeStr}`,
-                        "Đã Thu": amountToPay.toString(),
-                        "Tiền Phải Thu": "",
-                        "Ghi Chú Vựa thu": "",
-                        "Doanh Thu Khác": "",
-                        "Loại DT": currentSelectedBuyer.isVua ? "Vựa" : "Farm",
-                        "Chi Phí": "",
-                        "Loại CP": "",
-                        "Ghi Chú Chi Phí": ""
+                let settledTotal = 0;
+                const tag = `[Chốt thanh toán ngày ${fullDateStr}]`;
+                (farmData || []).forEach(r => {
+                    if (String(r["Người Mua"] || "Khách Lẻ").trim() === buyerName &&
+                        String(r["Status"] || "").trim().toLowerCase() !== "xong") {
+                        const isVuaRow = String(r["Loại DT"] || "").trim() === "Vựa";
+                        const rev = isVuaRow
+                            ? (parseFloat(String(r["Tiền Phải Thu"] || "0").replace(/[^\d]/g, '')) || 0)
+                            : (parseFloat(String(r["Doanh Thu Bông"] || "0").replace(/[^\d]/g, '')) || 0);
+                        const paid = parseFloat(String(r["Đã Thu"] || "0").replace(/[^\d]/g, '')) || 0;
+                        settledTotal += (rev - paid);
+                        r["Status"] = "Xong";
+                        r["Ghi Chú thu"] = appendTagToThuNote(r["Ghi Chú thu"], tag);
                     }
-                };
-
-                const response = await fetch(CONFIG.WEB_APP_URL, {
-                    method: "POST",
-                    body: JSON.stringify(payload),
-                    headers: { "Content-Type": "text/plain;charset=utf-8" }
                 });
-
-                const result = await response.json();
-                if (result.status !== "success") throw new Error(result.message);
-
-                showToast(`Đã ghi nhận thanh toán một phần thành công!`, "success");
+                const bgId = enqueueDebtBgAction('bulkPay', {
+                    action: "bulkPay",
+                    buyerName: buyerName,
+                    isAllDates: true
+                });
+                if (settledTotal > 0) {
+                    farmData.unshift({
+                        _sheetRowNumber: bgId,
+                        "Ngày": fullDateStr,
+                        "Status": "Xong",
+                        "Người Mua": buyerName,
+                        "Số lượng": 0, "Giá": 0, "Doanh Thu Bông": 0, "Phân Loại Bông": "",
+                        "Ghi Chú": "Thanh toán hết ngày " + fullDateStr,
+                        "Đã Thu": settledTotal,
+                        "Tiền Phải Thu": 0, "Ghi Chú thu": "", "Doanh Thu Khác": 0,
+                        "Loại DT": buyerLoaiDT, "Chi Phí": 0, "Loại CP": "", "Ghi Chú Chi Phí": "",
+                        parsedDate: new Date(now.getFullYear(), now.getMonth(), now.getDate())
+                    });
+                }
+                showToast(`Đã thanh toán HẾT cho ${buyerName} (${formatCurrency(settledTotal)}) — Đang lưu ngầm!`, "success");
+            } else {
+                const partialNote = `Thanh toán một phần ngày ${fullDateStr} ${fullTimeStr}`;
+                const rowData = {
+                    "Ngày": fullDateStr,
+                    "Status": "",
+                    "Người Mua": buyerName,
+                    "Số lượng": "",
+                    "Giá": "",
+                    "Doanh Thu Bông": "",
+                    "Phân Loại Bông": "",
+                    "Ghi Chú": partialNote,
+                    "Đã Thu": amountToPay.toString(),
+                    "Tiền Phải Thu": "",
+                    "Ghi Chú Vựa thu": "",
+                    "Doanh Thu Khác": "",
+                    "Loại DT": buyerLoaiDT,
+                    "Chi Phí": "",
+                    "Loại CP": "",
+                    "Ghi Chú Chi Phí": ""
+                };
+                const bgId = enqueueDebtBgAction('add', { action: "add", data: rowData });
+                farmData.unshift({
+                    _sheetRowNumber: bgId,
+                    ...rowData,
+                    "Số lượng": 0, "Giá": 0, "Doanh Thu Bông": 0,
+                    "Đã Thu": amountToPay, "Tiền Phải Thu": 0, "Doanh Thu Khác": 0, "Chi Phí": 0,
+                    parsedDate: new Date(now.getFullYear(), now.getMonth(), now.getDate())
+                });
+                showToast(`Đã ghi nhận trả một phần ${formatCurrency(amountToPay)} — Đang lưu ngầm!`, "success");
             }
 
-
-            renderDebtTable();
-            const syncBtnGlobal = document.getElementById('sync-gsheet-btn');
-            if (syncBtnGlobal) syncBtnGlobal.click();
+            refreshAllDebtViewsInstant();
         } catch (err) {
             console.error(err);
             alert("Lỗi khi xử lý thanh toán: " + err.message);
@@ -6666,51 +6599,45 @@ document.addEventListener("DOMContentLoaded", () => {
         const baseNote = note.toLowerCase().includes('trừ nợ') ? note : `Trừ nợ: ${note}`;
         const finalNote = appendEntryTimestamp(baseNote);
 
-        document.body.style.cursor = 'wait';
         try {
-            showToast(`Đang ghi nhận trừ nợ ${formatCurrency(amount)} (${note})...`, "info");
+            const buyerName = currentSelectedBuyer.name;
+            const buyerLoaiDT = currentSelectedBuyer.isVua ? "Vựa" : "Farm";
+            const [ddP, mmP, yyP] = fullDateStr.split('/').map(Number);
+            const offsetDateObj = new Date(yyP, mmP - 1, ddP);
 
-            const payload = {
-                action: "add",
-                token: getToken(),
-                data: {
-                    "Ngày": fullDateStr,
-                    "Status": "",
-                    "Người Mua": currentSelectedBuyer.name,
-                    "Số lượng": "",
-                    "Giá": "",
-                    "Doanh Thu Bông": "",
-                    "Phân Loại Bông": "",
-                    "Ghi Chú": finalNote,
-                    "Đã Thu": amount.toString(),
-                    "Tiền Phải Thu": "",
-                    "Ghi Chú Vựa thu": "",
-                    "Doanh Thu Khác": "",
-                    "Loại DT": currentSelectedBuyer.isVua ? "Vựa" : "Farm",
-                    "Chi Phí": "",
-                    "Loại CP": "",
-                    "Ghi Chú Chi Phí": ""
-                }
+            const rowData = {
+                "Ngày": fullDateStr,
+                "Status": "",
+                "Người Mua": buyerName,
+                "Số lượng": "",
+                "Giá": "",
+                "Doanh Thu Bông": "",
+                "Phân Loại Bông": "",
+                "Ghi Chú": finalNote,
+                "Đã Thu": amount.toString(),
+                "Tiền Phải Thu": "",
+                "Ghi Chú Vựa thu": "",
+                "Doanh Thu Khác": "",
+                "Loại DT": buyerLoaiDT,
+                "Chi Phí": "",
+                "Loại CP": "",
+                "Ghi Chú Chi Phí": ""
             };
 
-            const response = await fetch(CONFIG.WEB_APP_URL, {
-                method: "POST",
-                body: JSON.stringify(payload),
-                headers: { "Content-Type": "text/plain;charset=utf-8" }
+            const bgId = enqueueDebtBgAction('add', { action: "add", data: rowData });
+            farmData.unshift({
+                _sheetRowNumber: bgId,
+                ...rowData,
+                "Số lượng": 0, "Giá": 0, "Doanh Thu Bông": 0,
+                "Đã Thu": amount, "Tiền Phải Thu": 0, "Doanh Thu Khác": 0, "Chi Phí": 0,
+                parsedDate: offsetDateObj
             });
 
-            const result = await response.json();
-            if (result.status !== "success") throw new Error(result.message || "Lỗi khi lưu trừ nợ");
-
-            showToast(`Đã ghi nhận trừ nợ ${formatCurrency(amount)} cho ${currentSelectedBuyer.name}!`, "success");
-            renderDebtTable();
-            const syncBtnGlobal = document.getElementById('sync-gsheet-btn');
-            if (syncBtnGlobal) syncBtnGlobal.click();
+            showToast(`Đã ghi nhận trừ nợ ${formatCurrency(amount)} cho ${buyerName} — Đang lưu ngầm!`, "success");
+            refreshAllDebtViewsInstant();
         } catch (err) {
             console.error(err);
             alert("Lỗi khi ghi nhận mua hàng trừ nợ: " + err.message);
-        } finally {
-            document.body.style.cursor = 'default';
         }
     }
 
@@ -6755,47 +6682,54 @@ document.addEventListener("DOMContentLoaded", () => {
                 return;
             }
 
-            document.body.style.cursor = 'wait';
             try {
-                showToast(`Đang thanh toán các ngày đã chọn...`, "info");
-
+                const now = new Date();
+                const todayStr = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`;
+                const buyerName = currentSelectedBuyer.name;
+                const buyerLoaiDT = currentSelectedBuyer.isVua ? "Vựa" : "Farm";
                 const dateStrList = selectedTxList.map(t => t.dateStr);
                 const shortDates = selectedTxList.map(t => {
                     const parts = t.dateStr.split('/');
-                    if (parts.length >= 2) {
-                        return `${parts[0]}/${parts[1]}`;
-                    }
-                    return t.dateStr;
+                    return parts.length >= 2 ? `${parts[0]}/${parts[1]}` : t.dateStr;
                 }).join(', ');
                 const customNote = `Thanh toán cho ngày ${shortDates}`;
+                const tag = `[Chốt thanh toán ngày ${todayStr}]`;
 
-                const response = await fetch(CONFIG.WEB_APP_URL, {
-                    method: "POST",
-                    body: JSON.stringify({
-                        action: "bulkPay",
-                        buyerName: currentSelectedBuyer.name,
-                        dateStr: dateStrList,
-                        customNote: customNote,
-                        isAllDates: false,
-                        token: getToken()
-                    }),
-                    headers: { "Content-Type": "text/plain;charset=utf-8" }
+                (farmData || []).forEach(r => {
+                    if (String(r["Người Mua"] || "Khách Lẻ").trim() === buyerName &&
+                        String(r["Status"] || "").trim().toLowerCase() !== "xong" &&
+                        r.parsedDate && dateStrList.includes(formatDateVietnamese(r.parsedDate))) {
+                        r["Status"] = "Xong";
+                        r["Ghi Chú thu"] = appendTagToThuNote(r["Ghi Chú thu"], tag);
+                    }
                 });
 
-                const result = await response.json();
-                if (result.status !== "success") {
-                    throw new Error(result.message || `Lỗi khi xử lý thanh toán.`);
-                }
+                const bgId = enqueueDebtBgAction('bulkPay', {
+                    action: "bulkPay",
+                    buyerName: buyerName,
+                    dateStr: dateStrList,
+                    customNote: customNote,
+                    isAllDates: false
+                });
 
-                showToast(`Thành công! Đã thu nợ của ${selectedTxList.length} ngày đã chọn.`, "success");
-                renderDebtTable();
-                const syncBtnGlobal = document.getElementById('sync-gsheet-btn');
-                if (syncBtnGlobal) syncBtnGlobal.click();
+                farmData.unshift({
+                    _sheetRowNumber: bgId,
+                    "Ngày": todayStr,
+                    "Status": "Xong",
+                    "Người Mua": buyerName,
+                    "Số lượng": 0, "Giá": 0, "Doanh Thu Bông": 0, "Phân Loại Bông": "",
+                    "Ghi Chú": customNote,
+                    "Đã Thu": selectedDebt,
+                    "Tiền Phải Thu": 0, "Ghi Chú thu": "", "Doanh Thu Khác": 0,
+                    "Loại DT": buyerLoaiDT, "Chi Phí": 0, "Loại CP": "", "Ghi Chú Chi Phí": "",
+                    parsedDate: new Date(now.getFullYear(), now.getMonth(), now.getDate())
+                });
+
+                showToast(`Đã thu nợ ${selectedTxList.length} ngày (${formatCurrency(selectedDebt)}) — Đang lưu ngầm!`, "success");
+                refreshAllDebtViewsInstant();
             } catch (err) {
                 console.error(err);
                 alert("Lỗi khi xử lý thanh toán các ngày đã chọn: " + err.message);
-            } finally {
-                document.body.style.cursor = 'default';
             }
         });
     }
@@ -6837,72 +6771,78 @@ document.addEventListener("DOMContentLoaded", () => {
             return;
         }
 
-        document.body.style.cursor = 'wait';
         try {
             const isFull = amountToPay >= remaining;
-            showToast(`Đang ghi nhận thanh toán ${isFull ? 'HẾT' : 'một phần'} ngày ${t.dateStr}...`, "info");
+            const now = new Date();
+            const fullDateStr = `${now.getDate().toString().padStart(2, '0')}/${(now.getMonth() + 1).toString().padStart(2, '0')}/${now.getFullYear()}`;
+            const fullTimeStr = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}:${now.getSeconds().toString().padStart(2, '0')}`;
+            const buyerName = currentSelectedBuyer.name;
+            const buyerLoaiDT = currentSelectedBuyer.isVua ? "Vựa" : "Farm";
 
-            let response;
             if (isFull) {
-                response = await fetch(CONFIG.WEB_APP_URL, {
-                    method: "POST",
-                    body: JSON.stringify({
-                        action: "recordPayment",
-                        buyerName: currentSelectedBuyer.name,
-                        amount: amountToPay,
-                        dateStr: t.dateStr,
-                        isFull: true,
-                        token: getToken()
-                    }),
-                    headers: { "Content-Type": "text/plain;charset=utf-8" }
+                const tag = `[Đã chốt thanh toán ngày ${fullDateStr}]`;
+                (farmData || []).forEach(r => {
+                    if (String(r["Người Mua"] || "Khách Lẻ").trim() === buyerName &&
+                        String(r["Status"] || "").trim().toLowerCase() !== "xong" &&
+                        r.parsedDate && formatDateVietnamese(r.parsedDate) === t.dateStr) {
+                        r["Status"] = "Xong";
+                        r["Ghi Chú thu"] = appendTagToThuNote(r["Ghi Chú thu"], tag);
+                    }
+                });
+                const bgId = enqueueDebtBgAction('recordPayment', {
+                    action: "recordPayment",
+                    buyerName: buyerName,
+                    amount: amountToPay,
+                    dateStr: t.dateStr,
+                    isFull: true
+                });
+                farmData.unshift({
+                    _sheetRowNumber: bgId,
+                    "Ngày": fullDateStr,
+                    "Status": "Xong",
+                    "Người Mua": buyerName,
+                    "Số lượng": 0, "Giá": 0, "Doanh Thu Bông": 0, "Phân Loại Bông": "",
+                    "Ghi Chú": "Thanh toán hết ngày " + fullDateStr,
+                    "Đã Thu": amountToPay,
+                    "Tiền Phải Thu": 0, "Ghi Chú thu": "", "Doanh Thu Khác": 0,
+                    "Loại DT": buyerLoaiDT, "Chi Phí": 0, "Loại CP": "", "Ghi Chú Chi Phí": "",
+                    parsedDate: new Date(now.getFullYear(), now.getMonth(), now.getDate())
                 });
             } else {
-                // Thanh toán một phần: Tạo hàng mới
-                const now = new Date();
-                const fullDateStr = `${now.getDate().toString().padStart(2, '0')}/${(now.getMonth() + 1).toString().padStart(2, '0')}/${now.getFullYear()}`;
-                const fullTimeStr = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}:${now.getSeconds().toString().padStart(2, '0')}`;
-
-                response = await fetch(CONFIG.WEB_APP_URL, {
-                    method: "POST",
-                    body: JSON.stringify({
-                        action: "add",
-                        token: getToken(),
-                        data: {
-                            "Ngày": fullDateStr,
-                            "Status": "",
-                            "Người Mua": currentSelectedBuyer.name,
-                            "Số lượng": "",
-                            "Giá": "",
-                            "Doanh Thu Bông": "",
-                            "Phân Loại Bông": "",
-                            "Ghi Chú": `Thanh toán một phần ngày ${fullDateStr} ${fullTimeStr}`,
-                            "Đã Thu": amountToPay.toString(),
-                            "Tiền Phải Thu": "",
-                            "Ghi Chú Vựa thu": "",
-                            "Doanh Thu Khác": "",
-                            "Loại DT": currentSelectedBuyer.isVua ? "Vựa" : "Farm",
-                            "Chi Phí": "",
-                            "Loại CP": "",
-                            "Ghi Chú Chi Phí": ""
-                        }
-                    }),
-                    headers: { "Content-Type": "text/plain;charset=utf-8" }
+                const partialNote = `Thanh toán một phần ngày ${fullDateStr} ${fullTimeStr}`;
+                const rowData = {
+                    "Ngày": fullDateStr,
+                    "Status": "",
+                    "Người Mua": buyerName,
+                    "Số lượng": "",
+                    "Giá": "",
+                    "Doanh Thu Bông": "",
+                    "Phân Loại Bông": "",
+                    "Ghi Chú": partialNote,
+                    "Đã Thu": amountToPay.toString(),
+                    "Tiền Phải Thu": "",
+                    "Ghi Chú Vựa thu": "",
+                    "Doanh Thu Khác": "",
+                    "Loại DT": buyerLoaiDT,
+                    "Chi Phí": "",
+                    "Loại CP": "",
+                    "Ghi Chú Chi Phí": ""
+                };
+                const bgId = enqueueDebtBgAction('add', { action: "add", data: rowData });
+                farmData.unshift({
+                    _sheetRowNumber: bgId,
+                    ...rowData,
+                    "Số lượng": 0, "Giá": 0, "Doanh Thu Bông": 0,
+                    "Đã Thu": amountToPay, "Tiền Phải Thu": 0, "Doanh Thu Khác": 0, "Chi Phí": 0,
+                    parsedDate: new Date(now.getFullYear(), now.getMonth(), now.getDate())
                 });
             }
 
-            const result = await response.json();
-            if (result.status !== "success") throw new Error(result.message);
-
-            showToast(`Thành công! Đã ghi nhận ${formatCurrency(amountToPay)}.`, "success");
-
-            renderDebtTable();
-            const syncBtn = document.getElementById('sync-gsheet-btn');
-            if (syncBtn) syncBtn.click();
+            showToast(`Đã ghi nhận ${formatCurrency(amountToPay)} — Đang lưu ngầm!`, "success");
+            refreshAllDebtViewsInstant();
         } catch (err) {
             console.error(err);
             alert("Lỗi khi xử lý thanh toán: " + err.message);
-        } finally {
-            document.body.style.cursor = 'default';
         }
     }
 
@@ -15796,40 +15736,51 @@ document.addEventListener("DOMContentLoaded", () => {
             return;
         }
 
-        document.body.style.cursor = 'wait';
         try {
-            showToast(`Đang chốt gạch nợ lũy kế đến ngày ${endDateStr}...`, "info");
-            const response = await fetch(CONFIG.WEB_APP_URL, {
-                method: "POST",
-                body: JSON.stringify({
-                    action: "settleCumulative",
-                    buyerName: currentSelectedBuyer.name,
-                    endDateStr: endDateStr,
-                    amount: amountToPay,
-                    token: getToken()
-                }),
-                headers: { "Content-Type": "text/plain;charset=utf-8" }
+            const now = new Date();
+            const todayStr = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`;
+            const buyerName = currentSelectedBuyer.name;
+            const buyerLoaiDT = currentSelectedBuyer.isVua ? "Vựa" : "Farm";
+            const endParts = String(endDateStr || '').split('/');
+            const endYr = endParts[2] ? (endParts[2].length === 2 ? 2000 + parseInt(endParts[2], 10) : parseInt(endParts[2], 10)) : now.getFullYear();
+            const endDateObj = endParts.length === 3 ? new Date(endYr, parseInt(endParts[1], 10) - 1, parseInt(endParts[0], 10), 23, 59, 59, 999) : now;
+            const tag = `[Gạch toa lũy kế ngày ${todayStr}]`;
+
+            (farmData || []).forEach(r => {
+                if (String(r["Người Mua"] || "Khách Lẻ").trim() === buyerName &&
+                    String(r["Status"] || "").trim().toLowerCase() !== "xong" &&
+                    r.parsedDate && r.parsedDate <= endDateObj) {
+                    r["Status"] = "Xong";
+                    r["Ghi Chú thu"] = appendTagToThuNote(r["Ghi Chú thu"], tag);
+                }
             });
 
-            const result = await response.json();
-            if (result.status !== "success") {
-                throw new Error(result.message || "Lỗi khi xử lý gạch nợ.");
-            }
+            const bgId = enqueueDebtBgAction('settleCumulative', {
+                action: "settleCumulative",
+                buyerName: buyerName,
+                endDateStr: endDateStr,
+                amount: amountToPay
+            });
 
-            showToast(`Thành công! Đã chốt gạch nợ lũy kế của ${currentSelectedBuyer.name}.`, "success");
+            farmData.unshift({
+                _sheetRowNumber: bgId,
+                "Ngày": todayStr,
+                "Status": "Xong",
+                "Người Mua": buyerName,
+                "Số lượng": 0, "Giá": 0, "Doanh Thu Bông": 0, "Phân Loại Bông": "",
+                "Ghi Chú": `Gạch nợ lũy kế đến ${endDateStr}`,
+                "Đã Thu": amountToPay,
+                "Tiền Phải Thu": 0, "Ghi Chú thu": "", "Doanh Thu Khác": 0,
+                "Loại DT": buyerLoaiDT, "Chi Phí": 0, "Loại CP": "", "Ghi Chú Chi Phí": "",
+                parsedDate: new Date(now.getFullYear(), now.getMonth(), now.getDate())
+            });
 
-            // Đóng hóa đơn
             window.closeReceipt();
-
-            // Reload & đồng bộ
-            renderDebtTable();
-            const syncBtnGlobal = document.getElementById('sync-gsheet-btn');
-            if (syncBtnGlobal) syncBtnGlobal.click();
+            showToast(`Đã chốt gạch nợ lũy kế của ${buyerName} — Đang lưu ngầm!`, "success");
+            refreshAllDebtViewsInstant();
         } catch (err) {
             console.error(err);
             alert("Lỗi khi xử lý gạch nợ lũy kế: " + err.message);
-        } finally {
-            document.body.style.cursor = 'default';
         }
     }
 
@@ -16748,6 +16699,30 @@ document.addEventListener("DOMContentLoaded", () => {
                     if (response) {
                         const result = await response.json();
                         if (result.status === "success") {
+                            success = true;
+                        } else if (item.action === 'batchUndo' && String(result.message || '').toLowerCase().includes('unknown')) {
+                            const p = item.payload || {};
+                            const restoreRows = Array.isArray(p.restoreRows) ? p.restoreRows : [];
+                            for (const rr of restoreRows) {
+                                await fetch(CONFIG.WEB_APP_URL, {
+                                    method: "POST",
+                                    body: JSON.stringify({ action: "update", rowNumber: rr.rowNumber, updates: rr.updates, token: getToken() }),
+                                    headers: { "Content-Type": "text/plain;charset=utf-8" }
+                                });
+                            }
+                            if (p.deleteRowNumber >= 2) {
+                                await fetch(CONFIG.WEB_APP_URL, {
+                                    method: "POST",
+                                    body: JSON.stringify({ action: "deleteByRow", rowNumber: p.deleteRowNumber, context: "all", token: getToken() }),
+                                    headers: { "Content-Type": "text/plain;charset=utf-8" }
+                                });
+                            } else if (p.resetRow && p.resetRow.rowNumber >= 2) {
+                                await fetch(CONFIG.WEB_APP_URL, {
+                                    method: "POST",
+                                    body: JSON.stringify({ action: "update", rowNumber: p.resetRow.rowNumber, updates: p.resetRow.updates, token: getToken() }),
+                                    headers: { "Content-Type": "text/plain;charset=utf-8" }
+                                });
+                            }
                             success = true;
                         } else {
                             console.error("Failed to sync item:", result.message);

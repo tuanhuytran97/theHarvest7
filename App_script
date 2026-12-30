@@ -963,18 +963,20 @@ function doPost(e) {
             const endDate = parseDisplayDate(endDateStr);
             if (!endDate) return returnJson({ "status": "error", "message": "Ngày kết thúc gạch nợ không hợp lệ: " + endDateStr });
 
+            const targetColNoteCum = colGhiChuThu > -1 ? colGhiChuThu : colGhiChu;
+            const changedCumIdx = [];
             for (let i = 1; i < rawValues.length; i++) {
                 if (String(rawValues[i][colNguoiMua]).trim() === buyer) {
                     const rowDate = parseDisplayDate(dispValues[i][colNgay]);
                     if (rowDate && rowDate <= endDate) {
                         if (String(rawValues[i][colStatus]).trim().toLowerCase() !== "xong") {
-                            sheet.getRange(i + 1, colStatus + 1).setValue("Xong");
-                            const targetColNote = colGhiChuThu > -1 ? colGhiChuThu : colGhiChu;
-                            if (targetColNote > -1) {
-                                const oldNote = String(rawValues[i][targetColNote] || "").trim();
+                            rawValues[i][colStatus] = "Xong";
+                            if (targetColNoteCum > -1) {
+                                const oldNote = String(rawValues[i][targetColNoteCum] || "").trim();
                                 const noteSuffix = "[Gạch toa lũy kế ngày " + todayStr + "]";
-                                sheet.getRange(i + 1, targetColNote + 1).setValue(oldNote ? (oldNote + " | " + noteSuffix) : noteSuffix);
+                                rawValues[i][targetColNoteCum] = oldNote ? (oldNote + " | " + noteSuffix) : noteSuffix;
                             }
+                            changedCumIdx.push(i);
                             updateCount++;
 
                             if (!oldestDateStr || rowDate < parseDisplayDate(oldestDateStr)) {
@@ -988,6 +990,17 @@ function doPost(e) {
                         touchedMonths.add(`${rowDate.getFullYear()}-${rowDate.getMonth() + 1}`);
                     }
                 }
+            }
+            if (changedCumIdx.length > 0) {
+                const minI = changedCumIdx[0], maxI = changedCumIdx[changedCumIdx.length - 1];
+                const len = maxI - minI + 1;
+                const stSlice = [], ntSlice = [];
+                for (let r = minI; r <= maxI; r++) {
+                    stSlice.push([rawValues[r][colStatus]]);
+                    if (targetColNoteCum > -1) ntSlice.push([rawValues[r][targetColNoteCum]]);
+                }
+                sheet.getRange(minI + 1, colStatus + 1, len, 1).setValues(stSlice);
+                if (targetColNoteCum > -1) sheet.getRange(minI + 1, targetColNoteCum + 1, len, 1).setValues(ntSlice);
             }
 
             if (amount > 0) {
@@ -1046,7 +1059,9 @@ function doPost(e) {
             let lastLoaiDT = "Farm";
             const touchedMonths = new Set();
 
-            // 1. Mark rows as "Xong" if covered
+            // 1. Mark rows as "Xong" if covered (batch setValues)
+            const targetColNoteRec = colGhiChuThu > -1 ? colGhiChuThu : colGhiChu;
+            const changedRecIdx = [];
             for (let i = 1; i < rawValues.length; i++) {
                 if (String(rawValues[i][colNguoiMua]).trim() === buyer &&
                     String(rawValues[i][colStatus]).trim().toLowerCase() !== "xong") {
@@ -1066,23 +1081,32 @@ function doPost(e) {
                     const debt = revenue - paid;
 
                     if (isFull || remainingToDistribute >= debt) {
-                        sheet.getRange(i + 1, colStatus + 1).setValue("Xong");
-                        const targetColNote = colGhiChuThu > -1 ? colGhiChuThu : colGhiChu;
-                        if (targetColNote > -1) {
-                            const oldNote = String(rawValues[i][targetColNote] || "").trim();
+                        rawValues[i][colStatus] = "Xong";
+                        if (targetColNoteRec > -1) {
+                            const oldNote = String(rawValues[i][targetColNoteRec] || "").trim();
                             const noteSuffix = "[Đã chốt thanh toán ngày " + todayStr + "]";
-                            sheet.getRange(i + 1, targetColNote + 1).setValue(oldNote ? (oldNote + " | " + noteSuffix) : noteSuffix);
+                            rawValues[i][targetColNoteRec] = oldNote ? (oldNote + " | " + noteSuffix) : noteSuffix;
                         }
+                        changedRecIdx.push(i);
                         remainingToDistribute -= debt;
                     } else {
-                        // Partial for this row, but we don't update Đã Thu on old rows anymore
-                        // So we just leave it "Chưa Xong"
                         remainingToDistribute = 0;
                     }
 
                     const d = parseDisplayDate(dispValues[i][colNgay]);
                     if (d) touchedMonths.add(`${d.getFullYear()}-${d.getMonth() + 1}`);
                 }
+            }
+            if (changedRecIdx.length > 0) {
+                const minI = changedRecIdx[0], maxI = changedRecIdx[changedRecIdx.length - 1];
+                const len = maxI - minI + 1;
+                const stSlice = [], ntSlice = [];
+                for (let r = minI; r <= maxI; r++) {
+                    stSlice.push([rawValues[r][colStatus]]);
+                    if (targetColNoteRec > -1) ntSlice.push([rawValues[r][targetColNoteRec]]);
+                }
+                sheet.getRange(minI + 1, colStatus + 1, len, 1).setValues(stSlice);
+                if (targetColNoteRec > -1) sheet.getRange(minI + 1, targetColNoteRec + 1, len, 1).setValues(ntSlice);
             }
 
             // 2. Add NEW payment row
