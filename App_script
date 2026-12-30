@@ -633,6 +633,7 @@ function doPost(e) {
             const colNguoiMua = headers.indexOf("Người Mua");
             const colDaThu = headers.indexOf("Đã Thu");
             const colGhiChu = headers.indexOf("Ghi Chú");
+            const colGhiChuThu = getColumnIdx(headers, "Ghi Chú thu");
             const colDTBong = headers.indexOf("Doanh Thu Bông");
             const colTienPhaiThu = headers.indexOf("Tiền Phải Thu");
             const colLoaiDT = headers.indexOf("Loại DT");
@@ -667,10 +668,11 @@ function doPost(e) {
 
                         // 2. Mark old row as "Xong" but DO NOT add money here
                         sheet.getRange(i + 1, colStatus + 1).setValue("Xong");
-                        if (colGhiChu > -1) {
-                            const oldNote = rawValues[i][colGhiChu] || "";
-                            const noteSuffix = " [Chốt thanh toán ngày " + todayStr + "]";
-                            sheet.getRange(i + 1, colGhiChu + 1).setValue(oldNote + (oldNote ? " | " : "") + noteSuffix);
+                        const targetColNote = colGhiChuThu > -1 ? colGhiChuThu : colGhiChu;
+                        if (targetColNote > -1) {
+                            const oldNote = String(rawValues[i][targetColNote] || "").trim();
+                            const noteSuffix = "[Chốt thanh toán ngày " + todayStr + "]";
+                            sheet.getRange(i + 1, targetColNote + 1).setValue(oldNote ? (oldNote + " | " + noteSuffix) : noteSuffix);
                         }
 
                         const d = parseDisplayDate(dispValues[i][colNgay]);
@@ -720,6 +722,7 @@ function doPost(e) {
             const colNguoiMua = headers.indexOf("Người Mua");
             const colDaThu = headers.indexOf("Đã Thu");
             const colGhiChu = headers.indexOf("Ghi Chú");
+            const colGhiChuThu = getColumnIdx(headers, "Ghi Chú thu");
             const colLoaiDT = headers.indexOf("Loại DT");
 
             let updateCount = 0;
@@ -736,10 +739,11 @@ function doPost(e) {
                     if (rowDate && rowDate <= endDate) {
                         if (String(rawValues[i][colStatus]).trim().toLowerCase() !== "xong") {
                             sheet.getRange(i + 1, colStatus + 1).setValue("Xong");
-                            if (colGhiChu > -1) {
-                                const oldNote = rawValues[i][colGhiChu] || "";
-                                const noteSuffix = " [Gạch toa lũy kế ngày " + todayStr + "]";
-                                sheet.getRange(i + 1, colGhiChu + 1).setValue(oldNote + (oldNote ? " | " : "") + noteSuffix);
+                            const targetColNote = colGhiChuThu > -1 ? colGhiChuThu : colGhiChu;
+                            if (targetColNote > -1) {
+                                const oldNote = String(rawValues[i][targetColNote] || "").trim();
+                                const noteSuffix = "[Gạch toa lũy kế ngày " + todayStr + "]";
+                                sheet.getRange(i + 1, targetColNote + 1).setValue(oldNote ? (oldNote + " | " + noteSuffix) : noteSuffix);
                             }
                             updateCount++;
 
@@ -803,6 +807,7 @@ function doPost(e) {
             const colNguoiMua = headers.indexOf("Người Mua");
             const colDaThu = headers.indexOf("Đã Thu");
             const colGhiChu = headers.indexOf("Ghi Chú");
+            const colGhiChuThu = getColumnIdx(headers, "Ghi Chú thu");
             const colDTBong = headers.indexOf("Doanh Thu Bông");
             const colTienPhaiThu = headers.indexOf("Tiền Phải Thu");
             const colLoaiDT = headers.indexOf("Loại DT");
@@ -832,9 +837,11 @@ function doPost(e) {
 
                     if (isFull || remainingToDistribute >= debt) {
                         sheet.getRange(i + 1, colStatus + 1).setValue("Xong");
-                        if (colGhiChu > -1) {
-                            const oldNote = rawValues[i][colGhiChu] || "";
-                            sheet.getRange(i + 1, colGhiChu + 1).setValue(oldNote + (oldNote ? " | " : "") + "[Đã chốt thanh toán ngày " + todayStr + "]");
+                        const targetColNote = colGhiChuThu > -1 ? colGhiChuThu : colGhiChu;
+                        if (targetColNote > -1) {
+                            const oldNote = String(rawValues[i][targetColNote] || "").trim();
+                            const noteSuffix = "[Đã chốt thanh toán ngày " + todayStr + "]";
+                            sheet.getRange(i + 1, targetColNote + 1).setValue(oldNote ? (oldNote + " | " + noteSuffix) : noteSuffix);
                         }
                         remainingToDistribute -= debt;
                     } else {
@@ -1546,6 +1553,7 @@ function recalculateMonthCash(monthRows, colMap, openingBalance, allUpdates) {
     const cStatus = colMap["Status"];
     const cDTBong = colMap["Doanh Thu Bông"];
     const cGhiChu = colMap["Ghi Chú"];
+    const cGhiChuThu = getColumnIdx(headers, "Ghi Chú thu");
 
     let running = openingBalance;
     for (const row of monthRows) {
@@ -1559,8 +1567,8 @@ function recalculateMonthCash(monthRows, colMap, openingBalance, allUpdates) {
             // Fallback: nếu đơn Farm có Status = "Xong" nhưng cột Đã Thu để trống, và không phải nợ cũ chốt sau
             if (valI === 0 && (loaiDT === "Farm" || loaiDT === "")) {
                 const statusStr = cStatus > -1 ? String(row.values[cStatus] || "").trim().toLowerCase() : "";
-                const noteStr = cGhiChu > -1 ? String(row.values[cGhiChu] || "") : "";
-                if (statusStr === "xong" && !noteStr.includes("[Chốt thanh toán") && !noteStr.includes("[Gạch toa")) {
+                const noteStr = (cGhiChu > -1 ? String(row.values[cGhiChu] || "") : "") + " " + (cGhiChuThu > -1 ? String(row.values[cGhiChuThu] || "") : "");
+                if (statusStr === "xong" && !noteStr.includes("[Chốt thanh toán") && !noteStr.includes("[Đã chốt thanh toán") && !noteStr.includes("[Gạch toa")) {
                     const dtBong = cDTBong > -1 ? (parseFloat(row.values[cDTBong]) || 0) : 0;
                     if (dtBong > 0) valI = dtBong;
                 }

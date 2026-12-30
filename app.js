@@ -4989,7 +4989,9 @@ document.addEventListener("DOMContentLoaded", () => {
             const q = parseFloat(row["Số lượng"]) || 0;
             const statusStr = String(row["Status"] || "").trim().toLowerCase();
             const note = String(row["Ghi Chú"] || "").trim();
+            const noteThu = String(row["Ghi Chú thu"] || row["Ghi Chú Thu"] || "").trim();
             const noteLower = note.toLowerCase();
+            const combinedNoteLower = `${note} ${noteThu}`.toLowerCase();
             const loaiDT = String(row["Loại DT"] || "").trim();
             const isVua = loaiDT.toLowerCase().includes("vựa") || loaiDT.toLowerCase().includes("vua");
             const buyer = String(row["Người Mua"] || "Khách Lẻ").trim();
@@ -5007,7 +5009,7 @@ document.addEventListener("DOMContentLoaded", () => {
             } else if (daThu > 0) {
                 collectedAmount = daThu;
                 category = 'direct';
-            } else if (daThu === 0 && statusStr === "xong" && !isVua && dtBong > 0 && !noteLower.includes("[chốt thanh toán") && !noteLower.includes("[gạch toa")) {
+            } else if (daThu === 0 && statusStr === "xong" && !isVua && dtBong > 0 && !combinedNoteLower.includes("[chốt thanh toán") && !combinedNoteLower.includes("[đã chốt thanh toán") && !combinedNoteLower.includes("[gạch toa")) {
                 collectedAmount = dtBong;
                 category = 'direct';
             }
@@ -5202,7 +5204,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     if (rBuyer !== buyer) return false;
                     const rStatus = String(r["Status"] || "").trim().toLowerCase();
                     if (rStatus !== "xong") return false;
-                    const rNote = String(r["Ghi Chú"] || "");
+                    const rNote = `${String(r["Ghi Chú"] || "")} ${String(r["Ghi Chú thu"] || r["Ghi Chú Thu"] || "")}`;
                     const hasSameDateTag =
                         rNote.includes(`[Chốt thanh toán ngày ${settleDateStr}]`) ||
                         rNote.includes(`[Đã chốt thanh toán ngày ${settleDateStr}]`) ||
@@ -5279,6 +5281,7 @@ document.addEventListener("DOMContentLoaded", () => {
             // 1. Khôi phục các dòng đơn hàng đã bị đóng "Xong" (nếu là chốt toa / gạch nợ)
             for (const r of linkedSettledRows) {
                 const cleanedNote = stripSettlementTags(r["Ghi Chú"] || "", settleDateStr);
+                const cleanedNoteThu = stripSettlementTags(r["Ghi Chú thu"] || r["Ghi Chú Thu"] || "", settleDateStr);
                 const updRes = await fetch(CONFIG.WEB_APP_URL, {
                     method: "POST",
                     body: JSON.stringify({
@@ -5286,7 +5289,8 @@ document.addEventListener("DOMContentLoaded", () => {
                         rowNumber: Number(r._sheetRowNumber),
                         updates: {
                             "Status": "",
-                            "Ghi Chú": cleanedNote
+                            "Ghi Chú": cleanedNote,
+                            "Ghi Chú thu": cleanedNoteThu
                         },
                         token: getToken()
                     }),
@@ -5298,6 +5302,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 }
                 r["Status"] = "";
                 r["Ghi Chú"] = cleanedNote;
+                r["Ghi Chú thu"] = cleanedNoteThu;
             }
 
             // 2. Xử lý chính dòng giao dịch thu tiền
@@ -8539,9 +8544,11 @@ document.addEventListener("DOMContentLoaded", () => {
             // 1. Group by explicit orderId (from _orderId or 'Ghi Chú thu' or 'Ghi Chú Vựa thu')
             const orderIdMap = new Map();
             vuaList.forEach((r, idx) => {
+                const rawThu = String(r['Ghi Chú thu'] || '').split('|')[0].trim();
+                const rawVuaThu = String(r['Ghi Chú Vựa thu'] || '').split('|')[0].trim();
                 const orderId = r._orderId ||
-                    (String(r['Ghi Chú thu'] || '').startsWith('vua_') ? String(r['Ghi Chú thu']) : null) ||
-                    (String(r['Ghi Chú Vựa thu'] || '').startsWith('vua_') ? String(r['Ghi Chú Vựa thu']) : null);
+                    (rawThu.startsWith('vua_') ? rawThu : null) ||
+                    (rawVuaThu.startsWith('vua_') ? rawVuaThu : null);
                 if (orderId) {
                     if (!orderIdMap.has(orderId)) orderIdMap.set(orderId, []);
                     orderIdMap.get(orderId).push({ row: r, idx });
@@ -14689,9 +14696,9 @@ document.addEventListener("DOMContentLoaded", () => {
             const loaiDT = (row["Loại DT"] || "").trim();
             let valI = parseFloat(row["Đã Thu"]) || 0;
             const statusStr = (row["Status"] || "").trim().toLowerCase();
-            const noteStr = (row["Ghi Chú"] || "").trim();
+            const noteStr = `${row["Ghi Chú"] || ""} ${row["Ghi Chú thu"] || row["Ghi Chú Thu"] || ""}`.trim();
             // Fallback: nếu đơn Farm có Status = "Xong" nhưng cột Đã Thu bị để trống, và không phải nợ cũ chốt sau
-            if (valI === 0 && statusStr === "xong" && (loaiDT === "Farm" || loaiDT === "") && !noteStr.includes("[Chốt thanh toán") && !noteStr.includes("[Gạch toa")) {
+            if (valI === 0 && statusStr === "xong" && (loaiDT === "Farm" || loaiDT === "") && !noteStr.includes("[Chốt thanh toán") && !noteStr.includes("[Đã chốt thanh toán") && !noteStr.includes("[Gạch toa")) {
                 const dtBong = parseFloat(row["Doanh Thu Bông"]) || 0;
                 if (dtBong > 0) valI = dtBong;
             }

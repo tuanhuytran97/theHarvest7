@@ -3763,8 +3763,9 @@ function loadTodayData(isSilent = false) {
                 }
                 item[col] = String(val);
             });
-            if (item['Ghi Chú thu'] && String(item['Ghi Chú thu']).startsWith('vua_')) {
-                item._orderId = String(item['Ghi Chú thu']);
+            const rawThu = String(item['Ghi Chú thu'] || '').split('|')[0].trim();
+            if (rawThu.startsWith('vua_')) {
+                item._orderId = rawThu;
             }
             return item;
         });
@@ -3843,7 +3844,8 @@ function groupVuaOrders(vuaRows) {
     // 1. Group by explicit orderId (from _orderId or 'Ghi Chú thu')
     const orderIdMap = new Map();
     vuaRows.forEach((r, idx) => {
-        const orderId = r._orderId || (String(r['Ghi Chú thu'] || '').startsWith('vua_') ? String(r['Ghi Chú thu']) : null);
+        const rawThu = String(r['Ghi Chú thu'] || '').split('|')[0].trim();
+        const orderId = r._orderId || (rawThu.startsWith('vua_') ? rawThu : null);
         if (orderId) {
             if (!orderIdMap.has(orderId)) orderIdMap.set(orderId, []);
             orderIdMap.get(orderId).push({ row: r, idx });
