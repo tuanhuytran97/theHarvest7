@@ -1456,7 +1456,7 @@ function recalculateFromDate(sheet, headers, date) {
 
     // Build column map once
     const colMap = {};
-    ["Cash", "Đã Thu", "Chi Phí", "Loại DT", "Doanh Thu Bông", "Doanh Thu Khác", "Ngày", "Khoản Thu Chi Bất Thường", "Status", "Ghi Chú"]
+    ["Cash", "Đã Thu", "Chi Phí", "Loại DT", "Doanh Thu Bông", "Doanh Thu Khác", "Ngày", "Khoản Thu Chi Bất Thường", "Status", "Ghi Chú", "Ghi Chú thu"]
         .forEach(n => colMap[n] = getColumnIdx(headers, n));
 
     const colCash = colMap["Cash"];
@@ -1553,7 +1553,7 @@ function recalculateMonthCash(monthRows, colMap, openingBalance, allUpdates) {
     const cStatus = colMap["Status"];
     const cDTBong = colMap["Doanh Thu Bông"];
     const cGhiChu = colMap["Ghi Chú"];
-    const cGhiChuThu = getColumnIdx(headers, "Ghi Chú thu");
+    const cGhiChuThu = colMap["Ghi Chú thu"] !== undefined ? colMap["Ghi Chú thu"] : -1;
 
     let running = openingBalance;
     for (const row of monthRows) {
