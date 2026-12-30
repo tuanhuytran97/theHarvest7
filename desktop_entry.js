@@ -25,6 +25,23 @@
 
     const VUA_KNOWN = ['Đoan CR', 'Thanh Lam', 'Quân', 'Cô Lisu', 'Ngọc', 'Chiến'];
 
+    function appendEntryTimestamp(note) {
+        if (typeof window.appendEntryTimestamp === 'function') {
+            return window.appendEntryTimestamp(note);
+        }
+        const now = new Date();
+        const hh = String(now.getHours()).padStart(2, '0');
+        const mi = String(now.getMinutes()).padStart(2, '0');
+        const dd = String(now.getDate()).padStart(2, '0');
+        const mo = String(now.getMonth() + 1).padStart(2, '0');
+        const yyyy = now.getFullYear();
+        const stamp = `[Nhập lúc ${hh}:${mi} ${dd}/${mo}/${yyyy}]`;
+        const clean = String(note || '').trim();
+        if (!clean) return stamp;
+        if (clean.includes('[Nhập lúc ')) return clean;
+        return `${clean} ${stamp}`;
+    }
+
     // ═══════════════════════════════════════════
     //  STATE
     // ═══════════════════════════════════════════
@@ -386,6 +403,7 @@
         let queue = JSON.parse(localStorage.getItem('harvest_sync_queue') || '[]');
         const dateParts = farmDateVal.split('-');
         const dateObj = new Date(parseInt(dateParts[0]), parseInt(dateParts[1]) - 1, parseInt(dateParts[2]));
+        const stampedNote = appendEntryTimestamp(note);
 
         flowers.forEach((f, idx) => {
             const rowClientId = `${timestampId}_${idx}`;
@@ -397,7 +415,7 @@
                 'Giá': f.price,
                 'Doanh Thu Bông': f.total,
                 'Status': status || '',
-                'Ghi Chú': note || '',
+                'Ghi Chú': stampedNote,
                 'Đã Thu': status === 'Xong' ? f.total : '',
                 'Tiền Phải Thu': '',
                 'Ghi Chú thu': status === 'Xong' ? ('Đã thu tiền ngày ' + dateVN) : '',
@@ -424,7 +442,7 @@
                     'Giá': f.price,
                     'Doanh Thu Bông': f.total,
                     'Status': status || '',
-                    'Ghi Chú': note || '',
+                    'Ghi Chú': stampedNote,
                     'Đã Thu': status === 'Xong' ? (parseFloat(f.total) || 0) : 0,
                     'Tiền Phải Thu': 0,
                     'Ghi Chú thu': status === 'Xong' ? ('Đã thu tiền ngày ' + dateVN) : '',
@@ -903,6 +921,8 @@
 
         // 1. Lưu các dòng hoa bán cho vựa
         const shippingIdx = flowers.findIndex(f => !f.isBought);
+        const stampedNote = appendEntryTimestamp(note);
+        const entryStamp = appendEntryTimestamp('');
 
         for (let i = 0; i < flowers.length; i++) {
             const f = flowers[i];
@@ -931,7 +951,7 @@
                 'Giá': f.isBought ? '' : f.price,
                 'Doanh Thu Bông': f.isBought ? '' : f.total,
                 'Phân Loại Bông': f.isBought ? '' : f.type,
-                'Ghi Chú': isFirst ? (note || '') : '',
+                'Ghi Chú': isFirst ? stampedNote : entryStamp,
                 'Đã Thu': (status === 'Xong' && isFirst) ? totalCollect : '',
                 'Tiền Phải Thu': isFirst ? totalCollect : '',
                 'Ghi Chú thu': orderId,
@@ -958,7 +978,7 @@
                     'Giá': f.isBought ? '' : f.price,
                     'Doanh Thu Bông': f.isBought ? '' : f.total,
                     'Phân Loại Bông': f.isBought ? '' : f.type,
-                    'Ghi Chú': isFirst ? (note || '') : '',
+                    'Ghi Chú': isFirst ? stampedNote : entryStamp,
                     'Đã Thu': (status === 'Xong' && isFirst) ? totalCollect : 0,
                     'Tiền Phải Thu': isFirst ? totalCollect : 0,
                     'Ghi Chú thu': orderId,
@@ -983,7 +1003,7 @@
                 'Giá': '',
                 'Doanh Thu Bông': '',
                 'Phân Loại Bông': 'Vận chuyển',
-                'Ghi Chú': '',
+                'Ghi Chú': entryStamp,
                 'Đã Thu': '',
                 'Tiền Phải Thu': '',
                 'Ghi Chú thu': orderId,
@@ -1008,7 +1028,7 @@
                     'Giá': 0,
                     'Doanh Thu Bông': 0,
                     'Phân Loại Bông': 'Vận chuyển',
-                    'Ghi Chú': '',
+                    'Ghi Chú': entryStamp,
                     'Đã Thu': 0,
                     'Tiền Phải Thu': 0,
                     'Ghi Chú thu': orderId,
@@ -1248,13 +1268,14 @@
 
         expItems.forEach((it, idx) => {
             const rowClientId = `${timestampId}_${idx}`;
+            const stampedExpNote = appendEntryTimestamp(it.note);
             const expenseData = {
                 'Ngày': dateVN,
                 'Status': 'Xong',
                 'Người Mua': '',
                 'Chi Phí': it.amount.toString(),
                 'Loại CP': it.type,
-                'Ghi Chú Chi Phí': it.note || ''
+                'Ghi Chú Chi Phí': stampedExpNote
             };
 
             queue.push({
@@ -1273,7 +1294,7 @@
                     'Số lượng': 0,
                     'Giá': 0,
                     'Doanh Thu Bông': 0,
-                    'Ghi Chú': it.note || '',
+                    'Ghi Chú': stampedExpNote,
                     'Đã Thu': 0,
                     'Tiền Phải Thu': 0,
                     'Ghi Chú thu': '',
@@ -1281,7 +1302,7 @@
                     'Loại DT': 'Chi Phí',
                     'Chi Phí': it.amount,
                     'Loại CP': it.type,
-                    'Ghi Chú Chi Phí': it.note || '',
+                    'Ghi Chú Chi Phí': stampedExpNote,
                     parsedDate: dateObj
                 });
             }

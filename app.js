@@ -44,6 +44,21 @@ function getTodayStr() {
     return `${dd}/${mm}/${yyyy}`;
 }
 
+function appendEntryTimestamp(note) {
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, '0');
+    const mi = String(now.getMinutes()).padStart(2, '0');
+    const dd = String(now.getDate()).padStart(2, '0');
+    const mo = String(now.getMonth() + 1).padStart(2, '0');
+    const yyyy = now.getFullYear();
+    const stamp = `[Nhập lúc ${hh}:${mi} ${dd}/${mo}/${yyyy}]`;
+    const clean = String(note || '').trim();
+    if (!clean) return stamp;
+    if (clean.includes('[Nhập lúc ')) return clean;
+    return `${clean} ${stamp}`;
+}
+window.appendEntryTimestamp = appendEntryTimestamp;
+
 function formatNumber(num) {
     if (!num) return "0";
     return new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 }).format(num);
@@ -6585,7 +6600,8 @@ document.addEventListener("DOMContentLoaded", () => {
             fullDateStr = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`;
         }
 
-        const finalNote = note.toLowerCase().includes('trừ nợ') ? note : `Trừ nợ: ${note}`;
+        const baseNote = note.toLowerCase().includes('trừ nợ') ? note : `Trừ nợ: ${note}`;
+        const finalNote = appendEntryTimestamp(baseNote);
 
         document.body.style.cursor = 'wait';
         try {
@@ -14791,7 +14807,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (btnSaveAdj) btnSaveAdj.addEventListener('click', async () => {
         const amount = parseSignedMoney(inputAdjAmount?.value || '');
         if (isNaN(amount) || amount === 0) { showToast("Số tiền không hợp lệ!", "error"); return; }
-        const note = inputAdjNote?.value?.trim() || 'Khoản thu bất thường';
+        const note = appendEntryTimestamp(inputAdjNote?.value?.trim() || 'Khoản thu bất thường');
         btnSaveAdj.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>'; btnSaveAdj.disabled = true;
         try {
             const res = await (await fetch(CONFIG.WEB_APP_URL, {
@@ -18292,7 +18308,7 @@ Chỉ trả về JSON thuần túy theo đúng cấu trúc trên. Không bao qua
 
             parsedImportRows.forEach((row, index) => {
                 const dateStr = formatDateVietnamese(row.date);
-                const noteVal = statusVal === 'Xong' ? `Đã thu tiền ngày ${dateStr}` : "";
+                const noteVal = appendEntryTimestamp(statusVal === 'Xong' ? `Đã thu tiền ngày ${dateStr}` : "");
 
                 const hasPrice = row.price !== '' && row.price !== null && row.price !== undefined;
                 const dtBong = hasPrice ? row.total : "";
