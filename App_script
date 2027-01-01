@@ -693,7 +693,8 @@ function _doPostCore(e) {
             }
 
             const isVuaEntry = String(data["Loại DT"]).trim() === "Vụa" || String(data["Loại DT"]).trim() === "Vựa";
-            if (!isVuaEntry) {
+            const isAdvanceEntry = String(data["Phân Loại Bông"] || "").trim().toLowerCase() === "ứng tiền";
+            if (!isVuaEntry && !isAdvanceEntry) {
                 for (let i = tailDisp.length - 1; i >= 0; i--) {
                     if (tailDisp[i][colNgay] === String(data["Ngày"]) &&
                         tailDisp[i][colLoaiDT] === "" &&
@@ -1011,7 +1012,7 @@ function _doPostCore(e) {
                             revenue = parseFloat(rawValues[i][colTienPhaiThu]) || 0;
                             lastLoaiDT = "Vựa";
                         } else {
-                            revenue = parseFloat(rawValues[i][colDTBong]) || 0;
+                            revenue = (parseFloat(rawValues[i][colDTBong]) || 0) || (parseFloat(rawValues[i][colTienPhaiThu]) || 0);
                             lastLoaiDT = "Farm";
                         }
                         const paid = parseFloat(rawValues[i][colDaThu]) || 0;
@@ -1211,7 +1212,7 @@ function _doPostCore(e) {
                         revenue = parseFloat(rawValues[i][colTienPhaiThu]) || 0;
                         lastLoaiDT = "Vựa";
                     } else {
-                        revenue = parseFloat(rawValues[i][colDTBong]) || 0;
+                        revenue = (parseFloat(rawValues[i][colDTBong]) || 0) || (parseFloat(rawValues[i][colTienPhaiThu]) || 0);
                         lastLoaiDT = "Farm";
                     }
                     const paid = parseFloat(rawValues[i][colDaThu]) || 0;

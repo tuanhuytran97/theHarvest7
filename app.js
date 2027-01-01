@@ -3465,7 +3465,8 @@ document.addEventListener("DOMContentLoaded", () => {
             const actualPaid = daThuStr ? parseFloat(String(daThuStr).replace(/[^\d]/g, '')) || 0 : 0;
             const rowNote = String(row["Ghi Chú"] || "").trim();
 
-            t.lines.push({ qty, price, flowerType, dtBong, actualPaid, note: rowNote, rawRow: row, isVua });
+            const isAdvance = String(flowerType || '').trim().toLowerCase() === 'ứng tiền' || (!isVua && dtBong === 0 && tPhaiThu > 0 && qty === 0);
+            t.lines.push({ qty, price, flowerType, dtBong, tPhaiThu, actualPaid, note: rowNote, rawRow: row, isVua, isAdvance });
             t.totalQty += qty;
             t.paid += actualPaid;
             if (actualPaid > 0) {
@@ -3476,13 +3477,21 @@ document.addEventListener("DOMContentLoaded", () => {
                     rowNumber: row._sheetRowNumber
                 });
             }
+            if (isAdvance && tPhaiThu > 0) {
+                if (!t.advanceItems) t.advanceItems = [];
+                t.advanceItems.push({
+                    amount: tPhaiThu,
+                    note: rowNote || 'Khách ứng tiền',
+                    rowNumber: row._sheetRowNumber
+                });
+            }
 
             if (isVua) {
                 if (tPhaiThu > 0) {
                     t.totalExpected += tPhaiThu;
                 }
             } else {
-                t.totalExpected += dtBong;
+                t.totalExpected += (dtBong > 0 ? dtBong : (tPhaiThu > 0 ? tPhaiThu : 0));
             }
         });
 
@@ -3944,7 +3953,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function formatTransactionSummaryForBulk(t, isVua) {
-        return (t.lines || [])
+        const flowerParts = (t.lines || [])
             .filter(l => l.qty > 0)
             .map(l => {
                 if (isVua) return `${l.qty} ${l.flowerType}`;
@@ -3952,8 +3961,9 @@ document.addEventListener("DOMContentLoaded", () => {
                     ? (l.price / 1000).toLocaleString('en-US', { maximumFractionDigits: 1 }) + 'k'
                     : l.price;
                 return `${l.qty} ${l.flowerType} x ${shortPrice}`;
-            })
-            .join(', ');
+            });
+        const advParts = (t.advanceItems || []).map(a => `💸 ${a.note || 'Khách ứng tiền'} (${formatCurrency(a.amount)})`);
+        return [...flowerParts, ...advParts].join(', ');
     }
 
     // 1. IN / XUẤT PDF TOÀN BỘ HÓA ĐƠN CHUẨN A4 (BẢNG TỔNG HỢP + TỪNG PHIẾU KHÁCH)
@@ -5259,7 +5269,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     const isRVua = rLoai.includes("vựa") || rLoai.includes("vua");
                     const rev = isRVua
                         ? (parseFloat(String(r["Tiền Phải Thu"] || "0").replace(/[^\d]/g, '')) || 0)
-                        : (parseFloat(String(r["Doanh Thu Bông"] || "0").replace(/[^\d]/g, '')) || 0);
+                        : ((parseFloat(String(r["Doanh Thu Bông"] || "0").replace(/[^\d]/g, '')) || 0) || (parseFloat(String(r["Tiền Phải Thu"] || "0").replace(/[^\d]/g, '')) || 0));
                     const paid = parseFloat(String(r["Đã Thu"] || "0").replace(/[^\d]/g, '')) || 0;
                     return Math.max(0, rev - paid);
                 };
@@ -5402,7 +5412,7 @@ document.addEventListener("DOMContentLoaded", () => {
             t.lines.forEach(l => {
                 const status = (l.rawRow["Status"] || "").trim().toLowerCase();
                 if (status !== "xong") {
-                    const lineExpected = l.isVua ? (parseFloat(l.rawRow["Tiền Phải Thu"]) || 0) : (parseFloat(l.rawRow["Doanh Thu Bông"]) || 0);
+                    const lineExpected = l.isVua ? (parseFloat(l.rawRow["Tiền Phải Thu"]) || 0) : ((parseFloat(l.rawRow["Doanh Thu Bông"]) || 0) || (parseFloat(l.rawRow["Tiền Phải Thu"]) || 0));
                     const linePaid = parseFloat(l.rawRow["Đã Thu"]) || 0;
                     remaining += Math.max(0, lineExpected - linePaid);
                 }
@@ -5434,6 +5444,18 @@ document.addEventListener("DOMContentLoaded", () => {
                 </div>
             `}).join('');
 
+            const advanceItems = t.advanceItems || [];
+            const advanceLinesHtml = advanceItems.map(a => {
+                const safeAdvNote = escapeHtmlAttr(a.note || 'Khách ứng tiền');
+                return `
+                <div class="line-item-row" style="display: flex; justify-content: space-between; align-items: center; padding: 5px 6px; background: #fff1f2; border-radius: 6px; margin-top: 4px; border: 1px dashed #fda4af;">
+                    <span style="color: #be123c; font-size: 0.83rem; font-weight: 700;">
+                        <i class="fa-solid fa-hand-holding-dollar" style="margin-right: 4px;"></i>${safeAdvNote}
+                    </span>
+                    <span style="font-weight: 800; color: #e11d48; font-size: 0.88rem; white-space: nowrap; margin-left: 8px;">+${formatCurrency(a.amount)}</span>
+                </div>`;
+            }).join('');
+
             const paymentItems = t.paymentItems || [];
             const paymentLinesHtml = paymentItems
                 .map(p => {
@@ -5448,7 +5470,7 @@ document.addEventListener("DOMContentLoaded", () => {
             `;
                 }).join('');
 
-            const linesHtml = (productLinesHtml + paymentLinesHtml) || `<div style="font-size: 0.82rem; color: #94a3b8; font-style: italic; padding: 4px 0;">Không có chi tiết mặt hàng</div>`;
+            const linesHtml = (productLinesHtml + advanceLinesHtml + paymentLinesHtml) || `<div style="font-size: 0.82rem; color: #94a3b8; font-style: italic; padding: 4px 0;">Không có chi tiết mặt hàng</div>`;
 
             const paymentNotesSummaryHtml = paymentItems.length > 0
                 ? `<div style="margin-top: 5px; display: flex; flex-direction: column; gap: 3px;">
@@ -5483,6 +5505,7 @@ document.addEventListener("DOMContentLoaded", () => {
                             </button>
                             ${t.paid > 0 ? `<span class="invoice-badge-paid"><i class="fa-solid fa-circle-check"></i> Đã thu: ${formatCurrency(t.paid)}</span>` : ''}
                         </div>
+                        ${advanceItems.length > 0 ? `<div style="margin-top: 5px; display: flex; flex-direction: column; gap: 3px;">${advanceItems.map(a => `<div style="font-size: 0.76rem; color: #be123c; background: #fff1f2; border: 1px solid #fecdd3; padding: 3px 8px; border-radius: 6px; display: flex; justify-content: space-between; align-items: center; gap: 8px;"><span style="word-break: break-word;"><i class="fa-solid fa-hand-holding-dollar" style="margin-right: 4px;"></i>${escapeHtmlAttr(a.note || 'Khách ứng tiền')}</span><span style="font-weight: 800; white-space: nowrap;">+${formatCurrency(a.amount)}</span></div>`).join('')}</div>` : ''}
                         ${paymentNotesSummaryHtml}
                     </div>
 
@@ -6345,7 +6368,7 @@ document.addEventListener("DOMContentLoaded", () => {
             t.lines.forEach(l => {
                 const status = (l.rawRow["Status"] || "").trim().toLowerCase();
                 if (status !== "xong") {
-                    const lineExpected = l.isVua ? (parseFloat(l.rawRow["Tiền Phải Thu"]) || 0) : (parseFloat(l.rawRow["Doanh Thu Bông"]) || 0);
+                    const lineExpected = l.isVua ? (parseFloat(l.rawRow["Tiền Phải Thu"]) || 0) : ((parseFloat(l.rawRow["Doanh Thu Bông"]) || 0) || (parseFloat(l.rawRow["Tiền Phải Thu"]) || 0));
                     const linePaid = parseFloat(l.rawRow["Đã Thu"]) || 0;
                     currentDebt += Math.max(0, lineExpected - linePaid);
                 }
@@ -6432,7 +6455,7 @@ document.addEventListener("DOMContentLoaded", () => {
                         const isVuaRow = String(r["Loại DT"] || "").trim() === "Vựa";
                         const rev = isVuaRow
                             ? (parseFloat(String(r["Tiền Phải Thu"] || "0").replace(/[^\d]/g, '')) || 0)
-                            : (parseFloat(String(r["Doanh Thu Bông"] || "0").replace(/[^\d]/g, '')) || 0);
+                            : ((parseFloat(String(r["Doanh Thu Bông"] || "0").replace(/[^\d]/g, '')) || 0) || (parseFloat(String(r["Tiền Phải Thu"] || "0").replace(/[^\d]/g, '')) || 0));
                         const paid = parseFloat(String(r["Đã Thu"] || "0").replace(/[^\d]/g, '')) || 0;
                         settledTotal += (rev - paid);
                         r["Status"] = "Xong";
@@ -6648,6 +6671,136 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const btnOffsetDebt = document.getElementById('btn-offset-debt');
     if (btnOffsetDebt) btnOffsetDebt.addEventListener('click', processDebtOffset);
+
+    // Chức năng Khách ứng tiền (Chi tiền mặt đưa khách -> Giảm Tiền Mặt Quỹ, Cộng thêm Công Nợ Phải Thu)
+    function showCustomerAdvanceModal(buyerName, totalDebt) {
+        return new Promise((resolve) => {
+            const modal = document.getElementById('modal-customer-advance');
+            if (!modal) { resolve(null); return; }
+
+            const titleEl = document.getElementById('modal-advance-title');
+            const subtitleEl = document.getElementById('modal-advance-subtitle');
+            const inputDate = document.getElementById('input-advance-date');
+            const inputAmount = document.getElementById('input-advance-amount');
+            const inputNote = document.getElementById('input-advance-note');
+            const btnConfirm = document.getElementById('btn-confirm-advance');
+            const btnCancel = document.getElementById('btn-cancel-advance');
+
+            if (titleEl) titleEl.innerText = `Khách ứng tiền — ${buyerName}`;
+            if (subtitleEl) subtitleEl.innerHTML = `Công nợ hiện tại: <b>${formatCurrency(totalDebt)}</b> · Số tiền ứng sẽ cộng thêm vào công nợ và trừ tiền mặt quỹ`;
+
+            const now = new Date();
+            const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+            if (inputDate) inputDate.value = todayIso;
+            if (inputAmount) inputAmount.value = '';
+            if (inputNote) inputNote.value = '';
+
+            modal.style.display = 'flex';
+            setTimeout(() => { if (inputAmount) inputAmount.focus(); }, 100);
+
+            let cleanup;
+            const onConfirm = () => {
+                const amt = parseFloat(String(inputAmount.value || '').replace(/[^\d]/g, '')) || 0;
+                const noteText = String(inputNote.value || '').trim();
+                const dateVal = inputDate ? inputDate.value : todayIso;
+                if (amt <= 0) {
+                    alert("Vui lòng nhập số tiền khách ứng hợp lệ (> 0)!");
+                    if (inputAmount) inputAmount.focus();
+                    return;
+                }
+                cleanup();
+                resolve({ amount: amt, note: noteText, dateIso: dateVal });
+            };
+            const onCancel = () => { cleanup(); resolve(null); };
+            cleanup = () => {
+                modal.style.display = 'none';
+                btnConfirm.removeEventListener('click', onConfirm);
+                btnCancel.removeEventListener('click', onCancel);
+            };
+            btnConfirm.addEventListener('click', onConfirm);
+            btnCancel.addEventListener('click', onCancel);
+        });
+    }
+
+    async function processCustomerAdvance() {
+        if (!isAuthorizedForDebt()) {
+            alert("Bạn không có quyền thực hiện thao tác này!");
+            return;
+        }
+        if (!currentSelectedBuyer) return;
+        const totalDebt = currentSelectedBuyer.totalDebt || 0;
+
+        const formResult = await showCustomerAdvanceModal(currentSelectedBuyer.name, totalDebt);
+        if (!formResult) return;
+
+        if (!isConfigured()) {
+            alert("Vui lòng cấu hình WEB_APP_URL!");
+            return;
+        }
+
+        const { amount, note, dateIso } = formResult;
+        let fullDateStr = '';
+        if (dateIso && dateIso.includes('-')) {
+            const [y, m, d] = dateIso.split('-');
+            fullDateStr = `${d}/${m}/${y}`;
+        } else {
+            const now = new Date();
+            fullDateStr = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`;
+        }
+
+        const baseNote = note
+            ? (note.toLowerCase().includes('ứng tiền') ? note : `Khách ứng tiền: ${note}`)
+            : 'Khách ứng tiền mặt';
+        const finalNote = appendEntryTimestamp(baseNote);
+
+        try {
+            const buyerName = currentSelectedBuyer.name;
+            const buyerLoaiDT = currentSelectedBuyer.isVua ? "Vựa" : "Farm";
+            const [ddP, mmP, yyP] = fullDateStr.split('/').map(Number);
+            const advDateObj = new Date(yyP, mmP - 1, ddP);
+            const adjNote = `Khách ứng tiền (${buyerName})${note ? ': ' + note : ''}`;
+
+            const rowData = {
+                "Ngày": fullDateStr,
+                "Status": "",
+                "Người Mua": buyerName,
+                "Số lượng": "",
+                "Giá": "",
+                "Doanh Thu Bông": "",
+                "Phân Loại Bông": "Ứng tiền",
+                "Ghi Chú": finalNote,
+                "Đã Thu": "",
+                "Tiền Phải Thu": amount.toString(),
+                "Ghi Chú thu": "",
+                "Doanh Thu Khác": "",
+                "Loại DT": buyerLoaiDT,
+                "Chi Phí": "",
+                "Loại CP": "",
+                "Ghi Chú Chi Phí": "",
+                "Khoản Thu Chi Bất Thường": (-amount).toString(),
+                "Ghi Chú Thu Chi Bất Thường": adjNote
+            };
+
+            const bgId = enqueueDebtBgAction('add', { action: "add", data: rowData });
+            farmData.unshift({
+                _sheetRowNumber: bgId,
+                ...rowData,
+                "Số lượng": 0, "Giá": 0, "Doanh Thu Bông": 0,
+                "Đã Thu": 0, "Tiền Phải Thu": amount, "Doanh Thu Khác": 0, "Chi Phí": 0,
+                "Khoản Thu Chi Bất Thường": -amount,
+                parsedDate: advDateObj
+            });
+
+            showToast(`Đã ghi nhận ${buyerName} ứng ${formatCurrency(amount)} (Cộng nợ & Trừ tiền mặt) — Đang lưu ngầm!`, "success");
+            refreshAllDebtViewsInstant();
+        } catch (err) {
+            console.error(err);
+            alert("Lỗi khi ghi nhận khách ứng tiền: " + err.message);
+        }
+    }
+
+    const btnCustomerAdvance = document.getElementById('btn-customer-advance');
+    if (btnCustomerAdvance) btnCustomerAdvance.addEventListener('click', processCustomerAdvance);
 
     const btnPaySelected = document.getElementById('btn-pay-selected');
     if (btnPaySelected) {
@@ -15926,14 +16079,22 @@ document.addEventListener("DOMContentLoaded", () => {
                 }).join('')
                 : (t.paid > 0 ? `<div style="font-size: 0.75rem; color: #059669; margin-top: 2px;">✅ Đã thu: ${formatCurrency(t.paid)}</div>` : '');
 
-            const emptySummaryFallback = paymentItems.length > 0
-                ? `<span style="color:#0284c7; font-weight:600; font-size:0.82rem;">Thu tiền / Cấn trừ công nợ</span>`
-                : `<span style="color:#94a3b8; font-style:italic;">Không mua hoa (Chỉ trả tiền)</span>`;
+            const advanceItems = t.advanceItems || [];
+            const advanceDetailsHtml = advanceItems.length > 0
+                ? advanceItems.map(a => `<div style="font-size: 0.78rem; color: #be123c; margin-top: 2px; font-weight: 700;">💸 ${escapeHtmlAttr(a.note || 'Khách ứng tiền')}: <b>+${formatCurrency(a.amount)}</b></div>`).join('')
+                : '';
+
+            const emptySummaryFallback = advanceItems.length > 0
+                ? ''
+                : (paymentItems.length > 0
+                    ? `<span style="color:#0284c7; font-weight:600; font-size:0.82rem;">Thu tiền / Cấn trừ công nợ</span>`
+                    : `<span style="color:#94a3b8; font-style:italic;">Không mua hoa (Chỉ trả tiền)</span>`);
 
             row.innerHTML = `
                 <td style="color: #64748b; font-size: 0.8rem;">${shortDateWithYear}</td>
                 <td style="word-break: break-word; white-space: normal;">
-                    <div>${summary || emptySummaryFallback}</div>
+                    ${summary ? `<div>${summary}</div>` : (emptySummaryFallback ? `<div>${emptySummaryFallback}</div>` : '')}
+                    ${advanceDetailsHtml}
                     ${paymentDetailsHtml}
                 </td>
                 <td style="text-align: right; font-weight: 700;">${formatCurrency(t.totalExpected)}</td>
@@ -16103,7 +16264,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
                 textResult += `🗓️ Ngày ${shortDate}:\n`;
                 const lines = (t.lines || []).filter(l => l.qty > 0);
-                if (lines.length > 0) {
+                const advItems = t.advanceItems || [];
+                if (lines.length > 0 || advItems.length > 0) {
                     lines.forEach(l => {
                         if (currentSelectedBuyer.isVua) {
                             textResult += `  - ${l.qty} ${l.flowerType}\n`;
@@ -16115,6 +16277,9 @@ document.addEventListener("DOMContentLoaded", () => {
                             const lineTotal = l.total || (l.qty * priceVal);
                             textResult += `  - ${l.qty} ${l.flowerType} x ${shortPrice} = ${formatCurrency(lineTotal)}\n`;
                         }
+                    });
+                    advItems.forEach(a => {
+                        textResult += `  - 💸 ${a.note || 'Khách ứng tiền'}: ${formatCurrency(a.amount)}\n`;
                     });
                     textResult += `Tổng ngày ${shortDate}: ${formatCurrency(t.totalExpected)}\n`;
                     textResult += formatPaidLinesText();
