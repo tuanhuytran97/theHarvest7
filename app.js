@@ -5470,7 +5470,9 @@ document.addEventListener("DOMContentLoaded", () => {
             `;
                 }).join('');
 
-            const linesHtml = (productLinesHtml + advanceLinesHtml + paymentLinesHtml) || `<div style="font-size: 0.82rem; color: #94a3b8; font-style: italic; padding: 4px 0;">Không có chi tiết mặt hàng</div>`;
+            const flowerLineCount = t.lines.filter(l => l.qty > 0).length;
+            const hasExpandableDetails = flowerLineCount > 0;
+            const linesHtml = productLinesHtml || '';
 
             const paymentNotesSummaryHtml = paymentItems.length > 0
                 ? `<div style="margin-top: 5px; display: flex; flex-direction: column; gap: 3px;">
@@ -5499,12 +5501,14 @@ document.addEventListener("DOMContentLoaded", () => {
                             </span>
                         </div>
                         
+                        ${(hasExpandableDetails || t.paid > 0) ? `
                         <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 4px; flex-wrap: wrap; gap: 4px;">
+                            ${hasExpandableDetails ? `
                             <button class="toggle-details-btn" data-txkey="${t.key}">
-                                <i class="fa-solid fa-chevron-down"></i> Xem chi tiết (${t.lines.length} mục)
-                            </button>
+                                <i class="fa-solid fa-chevron-down"></i> Xem chi tiết (${flowerLineCount} mục)
+                            </button>` : '<span></span>'}
                             ${t.paid > 0 ? `<span class="invoice-badge-paid"><i class="fa-solid fa-circle-check"></i> Đã thu: ${formatCurrency(t.paid)}</span>` : ''}
-                        </div>
+                        </div>` : ''}
                         ${advanceItems.length > 0 ? `<div style="margin-top: 5px; display: flex; flex-direction: column; gap: 3px;">${advanceItems.map(a => `<div style="font-size: 0.76rem; color: #be123c; background: #fff1f2; border: 1px solid #fecdd3; padding: 3px 8px; border-radius: 6px; display: flex; justify-content: space-between; align-items: center; gap: 8px;"><span style="word-break: break-word;"><i class="fa-solid fa-hand-holding-dollar" style="margin-right: 4px;"></i>${escapeHtmlAttr(a.note || 'Khách ứng tiền')}</span><span style="font-weight: 800; white-space: nowrap;">+${formatCurrency(a.amount)}</span></div>`).join('')}</div>` : ''}
                         ${paymentNotesSummaryHtml}
                     </div>
@@ -5519,9 +5523,10 @@ document.addEventListener("DOMContentLoaded", () => {
                     </div>
                 </div>
                 
+                ${hasExpandableDetails ? `
                 <div class="invoice-item-details" id="details-${idx}">
                     ${linesHtml}
-                </div>
+                </div>` : ''}
             `;
 
             txList.appendChild(invoiceItem);
@@ -5529,13 +5534,15 @@ document.addEventListener("DOMContentLoaded", () => {
             // Gắn sự kiện toggle chi tiết
             const toggleBtn = invoiceItem.querySelector('.toggle-details-btn');
             const detailsDiv = invoiceItem.querySelector('.invoice-item-details');
-            toggleBtn.addEventListener('click', () => {
-                const isActive = detailsDiv.classList.toggle('active');
-                toggleBtn.classList.toggle('active');
-                toggleBtn.innerHTML = isActive ?
-                    `<i class="fa-solid fa-chevron-up"></i> Thu gọn` :
-                    `<i class="fa-solid fa-chevron-down"></i> Xem chi tiết (${t.lines.length} mục)`;
-            });
+            if (toggleBtn && detailsDiv) {
+                toggleBtn.addEventListener('click', () => {
+                    const isActive = detailsDiv.classList.toggle('active');
+                    toggleBtn.classList.toggle('active');
+                    toggleBtn.innerHTML = isActive ?
+                        `<i class="fa-solid fa-chevron-up"></i> Thu gọn` :
+                        `<i class="fa-solid fa-chevron-down"></i> Xem chi tiết (${flowerLineCount} mục)`;
+                });
+            }
 
             // Gắn sự kiện Thanh toán đơn lẻ
             const payRowBtn = invoiceItem.querySelector('.btn-pay-row');
